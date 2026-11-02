@@ -91,7 +91,7 @@ function RootComponent() {
             <div className="flex h-9 w-9 items-center justify-center rounded-sm bg-primary font-display text-lg font-bold text-primary-foreground">课</div>
             <div>
               <div className="font-display text-base font-bold leading-tight">小助教 · 智能课堂</div>
-              <div className="label-caps">跨境电商 · 第三单元</div>
+              <div className="label-caps">清关 · 第 6 课</div>
             </div>
           </div>
           <nav className="ml-auto flex flex-wrap gap-5 text-sm">
