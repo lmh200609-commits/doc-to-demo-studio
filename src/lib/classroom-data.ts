@@ -91,7 +91,7 @@ export function normalize(text: string) {
   return text.toLowerCase().replace(/[\s，。,.!！？?、“”"]/g, "").replace(/[一二三四五六七八九]/g, (c) => map[c]!);
 }
 
-export function matchIntent(text: string): { intent: Intent; asset?: Asset; matched?: string } {
+export function matchIntent(text: string): { intent: Intent; asset?: Asset | undefined; matched?: string } {
   const t = normalize(text);
   for (const v of vocabulary) {
     const k = v.keywords.find((k) => t.includes(k));
