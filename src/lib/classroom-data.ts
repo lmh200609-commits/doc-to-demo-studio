@@ -86,7 +86,7 @@ export const vocabulary: { phrase: string; intent: Intent; action: string; keywo
   { phrase: "展示一下对应的动画 / 播放视频 / 读逐字稿", intent: "PLAY_ASSET", action: "按别名匹配资产并播放展示", keywords: ["动画", "视频", "音频", "逐字稿", "讲稿", "展示", "播放", "解释", "综合税"] },
 ];
 
-export function matchIntent(text: string): { intent: Intent; asset?: Asset; matched?: string } {
+export function matchIntent(text: string): { intent: Intent; asset?: Asset | undefined; matched?: string } {
   const t = text.toLowerCase().replace(/\s/g, "");
   for (const v of vocabulary) {
     const k = v.keywords.find((k) => t.includes(k));
