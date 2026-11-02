@@ -103,7 +103,7 @@ export function matchIntent(text: string): { intent: Intent; asset?: Asset; matc
   return { intent: "UNKNOWN" };
 }
 
-export function judgeOral(answer: string, rubric = rubrics[0]) {
+export function judgeOral(answer: string, rubric: Rubric = rubrics[0]!) {
   const hits = rubric.dims.map((d) => ({ ...d, hit: d.keywords.some((k) => answer.includes(k)) }));
   const score = hits.reduce((s, d) => s + (d.hit ? d.weight : 0), 0);
   const pass = score >= rubric.passScore;
@@ -122,7 +122,7 @@ export function judgeA9(i: { cost: number; ship: number; rate: number; commissio
   const s1 = err <= 0.02 ? 70 : 0;
   const s2 = i.margin > 0 ? 30 : 0;
   const score = s1 + s2;
-  const r = rubrics[1];
+  const r = rubrics[1]!;
   const comment = (score >= r.passScore ? r.feedback.pass : r.feedback.fail) + ` 正确售价约为 $${right.toFixed(2)}，你的结果误差 ${(err * 100).toFixed(1)}%。`;
   return { score, pass: score >= r.passScore, right, err, comment };
 }
