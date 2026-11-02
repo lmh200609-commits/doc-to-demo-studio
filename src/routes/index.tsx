@@ -112,7 +112,7 @@ function Console() {
     <div className="grid gap-5 lg:grid-cols-[250px_1fr] xl:grid-cols-[260px_1fr_380px]">
       {/* 课程导航 */}
       <aside className="panel p-4">
-        <div className="label-caps">Course · 课程</div>
+        <div className="label-caps">本课</div>
         <div className="mt-1 font-display text-lg font-bold">{course.name}</div>
         {course.units.map((u) => (
           <div key={u.name} className="mt-4">
@@ -140,13 +140,13 @@ function Console() {
       <section className="panel relative min-h-[600px] overflow-hidden p-7">
         {!shown ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
-            <div className="font-display text-4xl font-bold text-chalk glow-text">课堂展示区</div>
+            <div className="font-display text-4xl font-bold text-chalk">课堂展示区</div>
             <p className="mt-2 text-sm">对右侧说出指令，或点击“按主场景演示”</p>
           </div>
         ) : (
           <div>
             <div className="mb-4 flex items-center gap-2">
-              <span className="rounded-full border border-primary/50 bg-primary/10 px-3 py-0.5 text-xs text-primary">{typeLabel[shown.type]}</span>
+              <span className="rounded-sm border border-primary px-2 py-0.5 text-xs text-primary">{typeLabel[shown.type]}</span>
               <h2 className="font-display text-2xl font-bold">{shown.title}</h2>
             </div>
             <Display asset={shown} onLab={(c, s) => { setState("反馈"); log("系统", `A9 评判：${s} 分 — ${c}`); }} />
@@ -181,12 +181,12 @@ function Console() {
           <div className="mb-2 label-caps">系统状态</div>
           <div className="grid grid-cols-4 gap-1.5">
             {STATES.map((s) => (
-              <div key={s} className={`rounded-full px-1 py-1.5 text-center text-xs transition ${state === s ? "bg-primary text-primary-foreground pulse-ring" : "border bg-secondary/50 text-muted-foreground"}`}>{s}</div>
+              <div key={s} className={`rounded-sm px-1 py-1.5 text-center text-xs transition ${state === s ? "bg-primary text-primary-foreground pulse-ring" : "text-muted-foreground"}`}>{s}</div>
             ))}
           </div>
         </div>
         <button onClick={toggleMic}
-          className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full border-2 transition text-sm font-medium ${listening ? "border-primary bg-primary text-primary-foreground pulse-ring" : "border-primary/60 bg-primary/5 text-primary shadow-[var(--shadow-glow)] hover:bg-primary/15"}`}>
+          className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full border-2 transition text-sm font-medium ${listening ? "border-primary bg-primary text-primary-foreground pulse-ring" : "border-primary text-primary hover:bg-secondary"}`}>
           {listening ? "聆听中…" : "🎙 点击说话"}
         </button>
         <form onSubmit={(e) => { e.preventDefault(); handle(input); setInput(""); }} className="flex gap-2">
@@ -195,7 +195,7 @@ function Console() {
           <button className="rounded-md bg-primary px-3 text-sm text-primary-foreground">发送</button>
         </form>
         <div className="flex gap-2">
-          <button onClick={runDemo} className="flex-1 rounded-full bg-accent py-2.5 text-sm font-medium text-accent-foreground">▶ 按主场景演示</button>
+          <button onClick={runDemo} className="flex-1 rounded-md bg-accent py-2.5 text-sm font-medium text-accent-foreground">▶ 按主场景演示</button>
           <button onClick={reset} className="rounded-md border px-3 text-sm hover:bg-secondary">回到待机</button>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -208,7 +208,7 @@ function Console() {
           <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1 text-xs">
             {logs.length === 0 && <p className="text-muted-foreground">暂无记录</p>}
             {logs.map((l, i) => (
-              <div key={i} className="rounded-lg border-l-2 border-primary/40 bg-secondary/60 p-2">
+              <div key={i} className="border-b border-dashed py-2">
                 <span className={l.who === "系统" ? "text-accent" : l.who === "学生" ? "text-success" : "text-primary"}>{l.who}</span>
                 <span className="ml-2 text-muted-foreground">{l.t}</span>
                 <div className="mt-0.5">{l.text}</div>
