@@ -55,7 +55,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+XiaoWei&display=swap" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" },
     ],
   }),
   shellComponent: RootShell,
@@ -85,14 +85,20 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
-      <header className="sticky top-0 z-10 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] items-center gap-6 px-5 py-3">
-          <div className="font-display text-xl text-primary">小助教 · AI 智能课堂</div>
-          <nav className="flex flex-wrap gap-1 text-sm">
+      <header className="sticky top-0 z-10 border-b bg-background/70 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-6 px-5 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 font-display font-bold text-primary glow-text">AI</div>
+            <div>
+              <div className="font-display text-base font-bold leading-tight">小助教 · 智能课堂</div>
+              <div className="label-caps">Classroom Copilot</div>
+            </div>
+          </div>
+          <nav className="ml-auto flex flex-wrap gap-1 rounded-full border bg-secondary/50 p-1 text-sm">
             {nav.map((n) => (
               <Link key={n.to} to={n.to} activeOptions={{ exact: true }}
-                className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground"
-                activeProps={{ className: "bg-secondary text-foreground" }}>{n.label}</Link>
+                className="rounded-full px-4 py-1.5 text-muted-foreground transition hover:text-foreground"
+                activeProps={{ className: "bg-primary text-primary-foreground shadow-[var(--shadow-glow)]" }}>{n.label}</Link>
             ))}
           </nav>
         </div>
