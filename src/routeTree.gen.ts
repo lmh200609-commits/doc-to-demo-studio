@@ -10,33 +10,73 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AssetsRouteImport } from './routes/assets'
+import { Route as RubricsRouteImport } from './routes/rubrics'
+import { Route as VocabularyRouteImport } from './routes/vocabulary'
+import { Route as LabA9RouteImport } from './routes/lab.a9'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AssetsRoute = AssetsRouteImport.update({
+  id: '/assets',
+  path: '/assets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RubricsRoute = RubricsRouteImport.update({
+  id: '/rubrics',
+  path: '/rubrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VocabularyRoute = VocabularyRouteImport.update({
+  id: '/vocabulary',
+  path: '/vocabulary',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabA9Route = LabA9RouteImport.update({
+  id: '/lab/a9',
+  path: '/lab/a9',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/assets': typeof AssetsRoute
+  '/rubrics': typeof RubricsRoute
+  '/vocabulary': typeof VocabularyRoute
+  '/lab/a9': typeof LabA9Route
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/assets': typeof AssetsRoute
+  '/rubrics': typeof RubricsRoute
+  '/vocabulary': typeof VocabularyRoute
+  '/lab/a9': typeof LabA9Route
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/assets': typeof AssetsRoute
+  '/rubrics': typeof RubricsRoute
+  '/vocabulary': typeof VocabularyRoute
+  '/lab/a9': typeof LabA9Route
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/assets' | '/rubrics' | '/vocabulary' | '/lab/a9'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/assets' | '/rubrics' | '/vocabulary' | '/lab/a9'
+  id: '__root__' | '/' | '/assets' | '/rubrics' | '/vocabulary' | '/lab/a9'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AssetsRoute: typeof AssetsRoute
+  RubricsRoute: typeof RubricsRoute
+  VocabularyRoute: typeof VocabularyRoute
+  LabA9Route: typeof LabA9Route
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +88,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/assets': {
+      id: '/assets'
+      path: '/assets'
+      fullPath: '/assets'
+      preLoaderRoute: typeof AssetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rubrics': {
+      id: '/rubrics'
+      path: '/rubrics'
+      fullPath: '/rubrics'
+      preLoaderRoute: typeof RubricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vocabulary': {
+      id: '/vocabulary'
+      path: '/vocabulary'
+      fullPath: '/vocabulary'
+      preLoaderRoute: typeof VocabularyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/a9': {
+      id: '/lab/a9'
+      path: '/lab/a9'
+      fullPath: '/lab/a9'
+      preLoaderRoute: typeof LabA9RouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AssetsRoute: AssetsRoute,
+  RubricsRoute: RubricsRoute,
+  VocabularyRoute: VocabularyRoute,
+  LabA9Route: LabA9Route,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
