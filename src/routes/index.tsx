@@ -109,11 +109,11 @@ function Console() {
   useEffect(() => () => recRef.current?.stop(), []);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[260px_1fr_360px]">
+    <div className="grid gap-5 lg:grid-cols-[250px_1fr] xl:grid-cols-[260px_1fr_380px]">
       {/* 课程导航 */}
       <aside className="panel p-4">
-        <div className="text-xs text-muted-foreground">课程</div>
-        <div className="font-display text-lg">{course.name}</div>
+        <div className="label-caps">Course · 课程</div>
+        <div className="mt-1 font-display text-lg font-bold">{course.name}</div>
         {course.units.map((u) => (
           <div key={u.name} className="mt-4">
             <div className="text-sm text-primary">{u.name}</div>
@@ -124,7 +124,7 @@ function Console() {
                   {l.atoms.map((a) => (
                     <li key={a.step}>
                       <button onClick={() => { const as = assets.find((x) => x.id === a.assetId)!; setShown(as); setResult(null); setState("展示"); log("教师", `点选：${a.label}`); }}
-                        className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-secondary ${shown?.id === a.assetId ? "bg-secondary text-primary" : "text-muted-foreground"}`}>
+                        className={`w-full rounded-lg border-l-2 px-3 py-2 text-left text-sm transition hover:bg-secondary ${shown?.id === a.assetId ? "border-primary bg-primary/10 text-primary" : "border-transparent text-muted-foreground"}`}>
                         {a.step}. {a.label}
                       </button>
                     </li>
@@ -137,17 +137,17 @@ function Console() {
       </aside>
 
       {/* 展示区 */}
-      <section className="panel min-h-[560px] p-6">
+      <section className="panel relative min-h-[600px] overflow-hidden p-7">
         {!shown ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
-            <div className="font-display text-3xl text-chalk">课堂展示区</div>
+            <div className="font-display text-4xl font-bold text-chalk glow-text">课堂展示区</div>
             <p className="mt-2 text-sm">对右侧说出指令，或点击“按主场景演示”</p>
           </div>
         ) : (
           <div>
             <div className="mb-4 flex items-center gap-2">
-              <span className="rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">{typeLabel[shown.type]}</span>
-              <h2 className="font-display text-2xl">{shown.title}</h2>
+              <span className="rounded-full border border-primary/50 bg-primary/10 px-3 py-0.5 text-xs text-primary">{typeLabel[shown.type]}</span>
+              <h2 className="font-display text-2xl font-bold">{shown.title}</h2>
             </div>
             <Display asset={shown} onLab={(c, s) => { setState("反馈"); log("系统", `A9 评判：${s} 分 — ${c}`); }} />
             {shown.id === "EX-04" && (result || state === "听作答" || state === "评判") && (
@@ -176,17 +176,17 @@ function Console() {
       </section>
 
       {/* 语音面板 */}
-      <aside className="panel flex flex-col gap-4 p-4">
+      <aside className="panel flex flex-col gap-4 p-5 lg:col-span-2 xl:col-span-1">
         <div>
-          <div className="mb-2 text-xs text-muted-foreground">系统状态</div>
+          <div className="mb-2 label-caps">系统状态</div>
           <div className="grid grid-cols-4 gap-1.5">
             {STATES.map((s) => (
-              <div key={s} className={`rounded-md px-1 py-1.5 text-center text-xs ${state === s ? "bg-primary text-primary-foreground pulse-ring" : "bg-secondary text-muted-foreground"}`}>{s}</div>
+              <div key={s} className={`rounded-full px-1 py-1.5 text-center text-xs transition ${state === s ? "bg-primary text-primary-foreground pulse-ring" : "border bg-secondary/50 text-muted-foreground"}`}>{s}</div>
             ))}
           </div>
         </div>
         <button onClick={toggleMic}
-          className={`mx-auto flex h-24 w-24 items-center justify-center rounded-full border-4 text-sm font-medium ${listening ? "border-primary bg-primary text-primary-foreground pulse-ring" : "border-primary text-primary hover:bg-secondary"}`}>
+          className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full border-2 transition text-sm font-medium ${listening ? "border-primary bg-primary text-primary-foreground pulse-ring" : "border-primary/60 bg-primary/5 text-primary shadow-[var(--shadow-glow)] hover:bg-primary/15"}`}>
           {listening ? "聆听中…" : "🎙 点击说话"}
         </button>
         <form onSubmit={(e) => { e.preventDefault(); handle(input); setInput(""); }} className="flex gap-2">
@@ -195,7 +195,7 @@ function Console() {
           <button className="rounded-md bg-primary px-3 text-sm text-primary-foreground">发送</button>
         </form>
         <div className="flex gap-2">
-          <button onClick={runDemo} className="flex-1 rounded-md bg-accent py-2 text-sm font-medium text-accent-foreground">▶ 按主场景演示</button>
+          <button onClick={runDemo} className="flex-1 rounded-full bg-accent py-2.5 text-sm font-medium text-accent-foreground">▶ 按主场景演示</button>
           <button onClick={reset} className="rounded-md border px-3 text-sm hover:bg-secondary">回到待机</button>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -204,11 +204,11 @@ function Console() {
           ))}
         </div>
         <div className="min-h-0 flex-1">
-          <div className="mb-2 text-xs text-muted-foreground">执行日志</div>
+          <div className="mb-2 label-caps">执行日志</div>
           <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1 text-xs">
             {logs.length === 0 && <p className="text-muted-foreground">暂无记录</p>}
             {logs.map((l, i) => (
-              <div key={i} className="rounded-md bg-secondary p-2">
+              <div key={i} className="rounded-lg border-l-2 border-primary/40 bg-secondary/60 p-2">
                 <span className={l.who === "系统" ? "text-accent" : l.who === "学生" ? "text-success" : "text-primary"}>{l.who}</span>
                 <span className="ml-2 text-muted-foreground">{l.t}</span>
                 <div className="mt-0.5">{l.text}</div>
