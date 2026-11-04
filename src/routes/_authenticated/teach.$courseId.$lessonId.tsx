@@ -188,6 +188,7 @@ function Console() {
     const awake = Date.now() < awakeUntil.current;
     const effective: ClassState = state === "听作答" || state === "待确认" ? state : awake ? "听指令" : "待机";
     const route = routeInput(effective, m, viaVoice);
+    console.log("DBG", text, JSON.stringify({ i: m.intent, k: m.matched, a: m.asset?.title }), effective, route);
     if (route === "ignore") { log("教师", `（未唤醒，忽略）${text}`); setBubble("先说“你好，助教”唤醒我"); return; }
     if (route === "answer") {
       log("学生", text, "answer");
