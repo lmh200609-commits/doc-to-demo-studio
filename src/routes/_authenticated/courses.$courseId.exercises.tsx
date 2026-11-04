@@ -89,7 +89,7 @@ function QuestionForm({ setId, q, position, concepts, onDone, refresh }: {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const opts = options.split("\n").map((s) => s.trim()).filter(Boolean);
-    if (!text.trim() || opts.length < 2) return toast.error("请填写题干和至少两个选项");
+    if (!text.trim() || opts.length < 2) { toast.error("请填写题干和至少两个选项"); return; }
     const row = { text: text.trim(), options: opts, answer: answer.trim().toUpperCase(), concept_code: concept || null };
     const ok = await run(q ? supabase.from("questions").update(row).eq("id", q.id) : supabase.from("questions").insert({ ...row, asset_id: setId, position }), refresh);
     if (ok) onDone();

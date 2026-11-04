@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_authenticated/courses/$courseId")({
   }),
   loader: ({ context, params }) => context.queryClient.ensureQueryData(courseQuery(params.courseId)),
   component: CourseLayout,
-  errorComponent: ({ error }) => <p className="text-destructive">{error.message}</p>,
+  errorComponent: ({ error }) => <p className="text-destructive">{(error as Error).message}</p>,
 });
 
 function CourseLayout() {
@@ -31,7 +31,7 @@ function CourseLayout() {
 
   const save = async () => {
     const { error } = await supabase.from("courses").update({ name, description: desc }).eq("id", c.id);
-    if (error) return toast.error("保存失败");
+    if (error) { toast.error("保存失败"); return; }
     setEditing(false);
     qc.invalidateQueries({ queryKey: ["course", c.id] });
     qc.invalidateQueries({ queryKey: ["courses"] });

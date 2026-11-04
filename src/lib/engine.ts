@@ -49,7 +49,7 @@ function bestPhrase<T>(t: string, items: T[], phrases: (x: T) => string[]) {
   return best;
 }
 
-export function matchIntent<A extends EAsset>(text: string, vocab: EVocab[], assets: A[]): { intent: Intent; asset?: A; matched?: string } {
+export function matchIntent<A extends EAsset>(text: string, vocab: EVocab[], assets: A[]): { intent: Intent; asset?: A | undefined; matched?: string | undefined } {
   const t = normalize(text);
   if (!t) return { intent: "UNKNOWN" };
   // 1. 控制类口令优先（唤醒、停止、作答、评判）

@@ -81,7 +81,7 @@ function AssetForm({ courseId, asset, onClose }: { courseId: string; asset: Asse
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return toast.error("请填写标题");
+    if (!title.trim()) { toast.error("请填写标题"); return; }
     setBusy(true);
     let storage_path = asset?.storage_path ?? null;
     let mime_type = asset?.mime_type ?? null;
@@ -89,8 +89,8 @@ function AssetForm({ courseId, asset, onClose }: { courseId: string; asset: Asse
       const { data: u } = await supabase.auth.getUser();
       const ext = file.name.includes(".") ? file.name.split(".").pop() : "bin";
       const path = `${u.user!.id}/${courseId}/${crypto.randomUUID()}.${ext}`;
-      const { error } = await supabase.storage.from("courseware").upload(path, file, { contentType: file.type || undefined });
-      if (error) { setBusy(false); return toast.error("上传失败：" + error.message); }
+      const { error } = await supabase.storage.from("courseware").upload(path, file, file.type ? { contentType: file.type } : {});
+      if (error) { setBusy(false); { toast.error("上传失败：" + error.message); return; } }
       storage_path = path;
       mime_type = file.type || (ext === "html" ? "text/html" : null);
     }

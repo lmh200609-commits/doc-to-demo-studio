@@ -32,7 +32,7 @@ function CoursesPage() {
     if (!name.trim()) return;
     setBusy(true);
     const { data: c, error } = await supabase.from("courses").insert({ name: name.trim() }).select().single();
-    if (error || !c) { setBusy(false); return toast.error("创建失败：" + error?.message); }
+    if (error || !c) { setBusy(false); { toast.error("创建失败：" + error?.message); return; } }
     const { data: u } = await supabase.from("units").insert({ course_id: c.id, name: "第一单元", position: 0 }).select().single();
     if (u) await supabase.from("lessons").insert({ unit_id: u.id, name: "第 1 课", position: 0 });
     await supabase.from("vocabulary").insert(DEFAULT_VOCAB.map((v, i) => ({ ...v, course_id: c.id, position: i })));
@@ -45,7 +45,7 @@ function CoursesPage() {
 
   const duplicate = async (id: string) => {
     const { error } = await supabase.rpc("duplicate_course", { _src: id });
-    if (error) return toast.error("复制失败");
+    if (error) { toast.error("复制失败"); return; }
     toast.success("已复制课程");
     refresh();
   };
@@ -53,7 +53,7 @@ function CoursesPage() {
   const remove = async (id: string, n: string) => {
     if (!confirm(`确定删除「${n}」？课程下的所有课件、练习题和口令都会一起删除。`)) return;
     const { error } = await supabase.from("courses").delete().eq("id", id);
-    if (error) return toast.error("删除失败");
+    if (error) { toast.error("删除失败"); return; }
     toast.success("已删除");
     refresh();
   };

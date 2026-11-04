@@ -19,7 +19,7 @@ export const Route = createFileRoute("/_authenticated/teach/$courseId/$lessonId"
   }),
   loader: ({ context, params }) => context.queryClient.ensureQueryData(courseQuery(params.courseId)),
   component: Console,
-  errorComponent: ({ error }) => <p className="text-destructive">{error.message}</p>,
+  errorComponent: ({ error }) => <p className="text-destructive">{(error as Error).message}</p>,
 });
 
 const STATES = ["待机", "听指令", "执行", "展示", "听作答", "评判", "反馈"] as const;

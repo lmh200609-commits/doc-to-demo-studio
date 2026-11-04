@@ -24,7 +24,7 @@ function ResetPage() {
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
-    if (error) return toast.error("链接已失效，请重新申请找回密码");
+    if (error) { toast.error("链接已失效，请重新申请找回密码"); return; }
     toast.success("密码已更新");
     navigate({ to: "/courses" });
   };

@@ -55,7 +55,7 @@ export function InlineText({ value, onSave, className = "", placeholder }: { val
   );
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string | undefined }) {
   return (
     <label className="block text-sm">
       <span className="label-caps">{label}</span>
