@@ -19,7 +19,7 @@ export const Route = createFileRoute("/_authenticated/courses/$courseId")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>): { lesson?: string } => (typeof s.lesson === "string" ? { lesson: s.lesson } : {}),
+  validateSearch: (s: Record<string, unknown>): { lesson?: string } => (typeof s["lesson"] === "string" ? { lesson: s["lesson"] } : {}),
   loader: ({ context, params }) => context.queryClient.ensureQueryData(courseQuery(params.courseId)),
   component: PrepPage,
   errorComponent: ({ error }) => <p className="text-destructive">{(error as Error).message}</p>,
@@ -80,7 +80,7 @@ function Outline({ course, current, onSelect, refresh }: { course: CourseBundle;
   const addUnit = () => run(supabase.from("units").insert({ course_id: course.id, name: `第 ${course.units.length + 1} 单元`, position: course.units.length }), refresh);
   const addLesson = async (unitId: string, n: number) => {
     const { data, error } = await supabase.from("lessons").insert({ unit_id: unitId, name: `第 ${n + 1} 课`, position: n }).select().single();
-    if (error) return toast.error("添加失败");
+    if (error) return void toast.error("添加失败");
     await refresh(); onSelect(data.id);
   };
   return (
@@ -131,7 +131,7 @@ function LessonFlow({ course, lesson, refresh, drawer, toggleDrawer }: { course:
       course_id: course.id, type, title, code: `${PREFIX[type]}-${String(n).padStart(3, "0")}-${Math.random().toString(36).slice(2, 5)}`,
       aliases: type === "exercise" ? [`第${n}套`] : [], triggers: type === "exercise" ? [`调出第${n}套`] : [], require_confirm: type === "experiment",
     }).select().single();
-    if (error || !a) return toast.error("添加失败：" + error?.message);
+    if (error || !a) return void toast.error("添加失败：" + error?.message);
     const { data: s } = await supabase.from("steps").insert({ lesson_id: lesson.id, asset_id: a.id, label: title, position: lesson.steps.length }).select().single();
     await refresh();
     if (s) setOpen(s.id);
@@ -240,7 +240,7 @@ function AssetEditor({ asset, course, stepId, onRemoveFromLesson, refresh }: { a
   const isMedia = ["animation", "video", "audio", "image"].includes(type);
 
   const save = async () => {
-    if (!title.trim()) return toast.error("请填写名称");
+    if (!title.trim()) return void toast.error("请填写名称");
     setBusy(true);
     try {
       const up = file ? await uploadFile(course.id, file) : null;
@@ -374,7 +374,7 @@ function QuestionForm({ setId, q, position, concepts, onDone, refresh }: { setId
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const opts = options.split("\n").map((s) => s.trim()).filter((s) => s.replace(/^[A-Fa-f][.、．]?\s*/, "").length > 0);
-    if (!text.trim() || opts.length < 2) return toast.error("请填写题目和至少两个选项");
+    if (!text.trim() || opts.length < 2) return void toast.error("请填写题目和至少两个选项");
     const row = { text: text.trim(), options: opts, answer, concept_code: concept || null };
     if (await run(q ? supabase.from("questions").update(row).eq("id", q.id) : supabase.from("questions").insert({ ...row, asset_id: setId, position }), refresh)) onDone();
   };
@@ -490,7 +490,7 @@ function Settings({ course, refresh, onClose }: { course: CourseBundle; refresh:
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {([["score_correct", "答对得分"], ["score_wrong", "答错得分"], ["pass_threshold", "及格线"]] as const).map(([k, label]) => (
                     <label key={k} className="text-xs text-muted-foreground">{label}
-                      <input type="number" defaultValue={r[k]} onBlur={(e) => { const n = Number(e.target.value); if (n !== r[k]) run(supabase.from("rubrics").update({ [k]: n }).eq("id", r.id), refresh); }} className={inputCls} />
+                      <input type="number" defaultValue={r[k]} onBlur={(e) => { const n = Number(e.target.value); if (n !== r[k]) run(supabase.from("rubrics").update({ [k]: n } as { score_correct?: number }).eq("id", r.id), refresh); }} className={inputCls} />
                     </label>
                   ))}
                 </div>
@@ -518,7 +518,7 @@ function ImportDialog({ course, refresh, onClose, onDone }: { course: CourseBund
   const [busy, setBusy] = useState(false);
   const go = async () => {
     const jsons = files.filter((f) => f.name.toLowerCase().endsWith(".json"));
-    if (!jsons.length) return toast.error("请至少选择一个课件索引文件（.json）");
+    if (!jsons.length) return void toast.error("请至少选择一个课件索引文件（.json）");
     setBusy(true);
     try {
       const parsed = await Promise.all(jsons.map(async (f) => ({ name: f.name, json: JSON.parse(await f.text()) })));

@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_authenticated/sessions")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  validateSearch: (s: Record<string, unknown>): { id?: string } => (typeof s.id === "string" ? { id: s.id } : {}),
+  validateSearch: (s: Record<string, unknown>): { id?: string } => (typeof s["id"] === "string" ? { id: s["id"] } : {}),
   loader: ({ context }) => context.queryClient.ensureQueryData(sessionsQuery),
   component: SessionsPage,
 });

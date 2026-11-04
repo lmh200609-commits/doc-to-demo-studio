@@ -20,7 +20,7 @@ export function ClearanceFlow() {
 }
 
 /** 网页课件（动画/实验）：内置页面直接打开；上传的网页读出内容后在隔离框里运行 */
-function HtmlFrame({ asset, tall }: { asset: AssetFull; tall?: boolean }) {
+function HtmlFrame({ asset, tall }: { asset: AssetFull; tall?: boolean | undefined }) {
   const [doc, setDoc] = useState<string | null>(null);
   const [err, setErr] = useState(false);
   useEffect(() => {
@@ -37,7 +37,7 @@ function HtmlFrame({ asset, tall }: { asset: AssetFull; tall?: boolean }) {
   return <iframe srcDoc={doc} title={asset.title} sandbox="allow-scripts" className={cls} />;
 }
 
-function MediaView({ asset, tall }: { asset: AssetFull; tall?: boolean }) {
+function MediaView({ asset, tall }: { asset: AssetFull; tall?: boolean | undefined }) {
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState(false);
   useEffect(() => {
