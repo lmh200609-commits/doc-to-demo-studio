@@ -373,7 +373,7 @@ function QuestionForm({ setId, q, position, concepts, onDone, refresh }: { setId
   const [concept, setConcept] = useState(q?.concept_code ?? "");
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const opts = options.split("\n").map((s) => s.trim()).filter((s) => s.length > 3 || /^[A-F][.、．]\s*\S/.test(s));
+    const opts = options.split("\n").map((s) => s.trim()).filter((s) => s.replace(/^[A-Fa-f][.、．]?\s*/, "").length > 0);
     if (!text.trim() || opts.length < 2) return toast.error("请填写题目和至少两个选项");
     const row = { text: text.trim(), options: opts, answer, concept_code: concept || null };
     if (await run(q ? supabase.from("questions").update(row).eq("id", q.id) : supabase.from("questions").insert({ ...row, asset_id: setId, position }), refresh)) onDone();

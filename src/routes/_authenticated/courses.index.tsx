@@ -92,8 +92,11 @@ function CoursesPage() {
                     {u.lessons.map((l) => (
                       <li key={l.id} className="flex items-center justify-between py-2">
                         <span className="font-display">{l.name}</span>
-                        <Link to="/teach/$courseId/$lessonId" params={{ courseId: c.id, lessonId: l.id }}
-                          className="rounded-md bg-foreground px-3 py-1 text-xs text-background">开始上课 →</Link>
+                        <span className="flex items-center gap-3">
+                          <Link to="/courses/$courseId" params={{ courseId: c.id }} search={{ lesson: l.id }} className="text-xs text-muted-foreground hover:text-foreground">备课</Link>
+                          <Link to="/teach/$courseId/$lessonId" params={{ courseId: c.id, lessonId: l.id }}
+                            className="rounded-md bg-foreground px-3 py-1 text-xs text-background">上课 →</Link>
+                        </span>
                       </li>
                     ))}
                     {u.lessons.length === 0 && <li className="py-2 text-xs text-muted-foreground">暂无课次</li>}
@@ -102,7 +105,7 @@ function CoursesPage() {
               ))}
             </div>
             <div className="mt-5 flex gap-4 border-t pt-4 text-sm">
-              <Link to="/courses/$courseId" params={{ courseId: c.id }} className="font-medium text-primary">编辑课程</Link>
+              <Link to="/courses/$courseId" params={{ courseId: c.id }} className="font-medium text-primary">打开备课</Link>
               <button onClick={() => duplicate(c.id)} className="text-muted-foreground hover:text-foreground">复制</button>
               <button onClick={() => remove(c.id, c.name)} className="ml-auto text-muted-foreground hover:text-destructive">删除</button>
             </div>
