@@ -14,8 +14,6 @@
 - Every app table carries `owner_id` with an `owner_id = auth.uid()` RLS policy; the browser client reads/writes directly under RLS (no server functions needed for owner-scoped CRUD).
 - Uploaded courseware goes to the private `courseware` bucket under `<uid>/<courseId>/…` and is shown via short-lived signed URLs.
 - New sign-ups get a sample course via the `seed_demo_course` trigger; course duplication goes through the `duplicate_course` RPC.
-
-## Architecture rules
 - Lesson preparation is one page (`/courses/$courseId`, lesson chosen by `?lesson=`); per-item content, triggers and remediation are edited inside step cards, course-wide commands and scoring live in the settings dialog — no per-entity tab routes, so teachers work in teaching order.
 - The projector window (`/projector/...`) mirrors the console over a `BroadcastChannel` named `classroom-<lessonId>`; the console is the only place that judges and records, so results are never double-counted.
 - Experiment web pages report results with `parent.postMessage({ type: "lab-result", student: string[], ok?: boolean })`; any page following this contract can be uploaded and auto-scored.
