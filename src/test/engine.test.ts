@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMissing, judgeChoices, judgeOrder, matchIntent, parseOrder } from "@/lib/engine";
+import { isMissing, judgeChoices, judgeOrder, matchIntent, parseOrder, preflight, remedies, routeInput } from "@/lib/engine";
 import { DEFAULT_RUBRICS, DEFAULT_VOCAB } from "@/lib/defaults";
 
 const a = (code: string, type: string, title: string, aliases: string[], triggers: string[], content = "", storage_path: string | null = null) =>
@@ -60,5 +60,52 @@ describe("口令识别", () => {
   it("未上传文件的视频视为缺失，内置动画不算缺失", () => {
     expect(isMissing({ type: "video", storage_path: null, content: "" })).toBe(true);
     expect(isMissing(assets[1]!)).toBe(false);
+  });
+  it("“停一下”在任何状态都执行，包括听作答", () => {
+    const m = matchIntent("停一下", DEFAULT_VOCAB, assets);
+    expect(m.intent).toBe("STOP");
+    expect(routeInput("听作答", m, true)).toBe("command");
+  });
+  it("待机时语音没有唤醒词不执行；带唤醒词连说可以执行", () => {
+    expect(routeInput("待机", matchIntent("展示动画", DEFAULT_VOCAB, assets), true)).toBe("ignore");
+    const m = matchIntent("你好助教，展示动画", DEFAULT_VOCAB, assets);
+    expect(m.asset?.id).toBe("anim-001");
+    expect(routeInput("待机", m, true)).toBe("command");
+  });
+  it("听作答状态下学生说的话当作答案", () => {
+    expect(routeInput("听作答", matchIntent("第一题选A", DEFAULT_VOCAB, assets), true)).toBe("answer");
+  });
+  it("下一个、再放一遍识别为环节控制", () => {
+    expect(matchIntent("下一个", DEFAULT_VOCAB, assets).intent).toBe("NEXT");
+    expect(matchIntent("再放一遍", DEFAULT_VOCAB, assets).intent).toBe("REPEAT");
+  });
+});
+
+describe("补救与自检", () => {
+  it("答错清关流程概念时推荐该概念关联的动画和实验", () => {
+    const list = [{ ...assets[0]!, related_codes: ["anim-001", "exp-a9"] }, ...assets.slice(1)];
+    const r = judgeChoices("A C C", questions, list, choice);
+    expect(r.weakConcepts).toEqual(["C-001"]);
+    expect(remedies(r.weakConcepts, list).map((x) => x.code)).toEqual(["anim-001", "exp-a9", "C-001"]);
+  });
+  it("实验排序部分正确时统计对了几步", () => {
+    expect(judgeOrder(["报关", "征税", "查验", "放行"], ["报关", "查验", "征税", "放行"], order).right).toBe(2);
+  });
+  it("课前自检发现缺文件、答案不在选项里、口令撞车", () => {
+    const ex = { ...assets[2]!, questions: [{ id: "q", text: "", options: ["A. x", "B. y"], answer: "C", concept_code: null }] };
+    const dup = { ...assets[4]!, storage_path: null, triggers: ["展示动画"] };
+    const issues = preflight([ex, dup], [assets[1]!, dup], DEFAULT_RUBRICS).map((i) => i.text).join("\n");
+    expect(issues).toContain("答案 C 不在选项里");
+    expect(issues).toContain("还没有上传文件");
+    expect(issues).toContain("口令“展示动画”同时用于");
+  });
+});
+
+describe("系统口令兜底", () => {
+  it("课程词表里没写“作答结束”时也能结束作答", () => {
+    const old = [{ phrase: "作答", intent: "START_ANSWER", keywords: ["作答", "回答"] }, { phrase: "评判", intent: "JUDGE", keywords: ["评判"] }];
+    const m = matchIntent("作答结束", old, assets);
+    expect(m.intent).toBe("JUDGE");
+    expect(routeInput("听作答", m, true)).toBe("command");
   });
 });

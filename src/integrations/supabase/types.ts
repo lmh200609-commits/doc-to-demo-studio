@@ -67,7 +67,11 @@ export type Database = {
           created_at: string
           id: string
           mime_type: string | null
+          misconceptions: string
           owner_id: string
+          page_url: string | null
+          related_codes: string[]
+          require_confirm: boolean
           storage_path: string | null
           title: string
           triggers: string[]
@@ -81,7 +85,11 @@ export type Database = {
           created_at?: string
           id?: string
           mime_type?: string | null
+          misconceptions?: string
           owner_id?: string
+          page_url?: string | null
+          related_codes?: string[]
+          require_confirm?: boolean
           storage_path?: string | null
           title: string
           triggers?: string[]
@@ -95,7 +103,11 @@ export type Database = {
           created_at?: string
           id?: string
           mime_type?: string | null
+          misconceptions?: string
           owner_id?: string
+          page_url?: string | null
+          related_codes?: string[]
+          require_confirm?: boolean
           storage_path?: string | null
           title?: string
           triggers?: string[]
@@ -114,6 +126,7 @@ export type Database = {
       class_sessions: {
         Row: {
           course_name: string
+          ended_at: string | null
           id: string
           lesson_id: string | null
           lesson_name: string
@@ -122,6 +135,7 @@ export type Database = {
         }
         Insert: {
           course_name?: string
+          ended_at?: string | null
           id?: string
           lesson_id?: string | null
           lesson_name?: string
@@ -130,6 +144,7 @@ export type Database = {
         }
         Update: {
           course_name?: string
+          ended_at?: string | null
           id?: string
           lesson_id?: string | null
           lesson_name?: string
@@ -292,6 +307,44 @@ export type Database = {
             columns: ["course_id"]
             isOneToOne: false
             referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      session_events: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          owner_id: string
+          session_id: string
+          text: string
+          who: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind?: string
+          owner_id?: string
+          session_id: string
+          text?: string
+          who?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          owner_id?: string
+          session_id?: string
+          text?: string
+          who?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "session_events_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "class_sessions"
             referencedColumns: ["id"]
           },
         ]

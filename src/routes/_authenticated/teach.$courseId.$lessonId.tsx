@@ -1,20 +1,25 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { ClearanceFlow, MediaView, OrderLab } from "@/components/classroom";
+import { Stage, type LabResult } from "@/components/classroom";
 import { courseQuery, type AssetFull } from "@/lib/courses";
-import { isMissing, judgeChoices, matchIntent, typeLabel, type AssetType, type ChoiceResult } from "@/lib/engine";
+import {
+  isMissing, judgeChoices, judgeOrder, matchIntent, parseOrder, preflight, remedies, routeInput, suggest,
+  typeLabel, type AssetType, type ChoiceResult, type ClassState,
+} from "@/lib/engine";
 import { setTTS, speak } from "@/lib/speech";
 import { ASSISTANT_REPLY } from "@/lib/defaults";
 
 export const Route = createFileRoute("/_authenticated/teach/$courseId/$lessonId")({
   head: () => ({
     meta: [
-      { title: "课堂播控台 · 小助教智能课堂" },
+      { title: "上课 · 小助教智能课堂" },
       { name: "description", content: "对助教说出指令，调出课件与练习题，并自动评判学生作答。" },
-      { property: "og:title", content: "课堂播控台 · 小助教智能课堂" },
+      { property: "og:title", content: "上课 · 小助教智能课堂" },
       { property: "og:description", content: "语音调用课件，自动评判学生作答。" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   loader: ({ context, params }) => context.queryClient.ensureQueryData(courseQuery(params.courseId)),
@@ -22,207 +27,322 @@ export const Route = createFileRoute("/_authenticated/teach/$courseId/$lessonId"
   errorComponent: ({ error }) => <p className="text-destructive">{(error as Error).message}</p>,
 });
 
-const STATES = ["待机", "听指令", "执行", "展示", "听作答", "评判", "反馈"] as const;
-type St = (typeof STATES)[number];
-type Who = "教师" | "学生" | "助教";
+type Who = "教师" | "学生" | "助教" | "系统";
 type Log = { t: string; who: Who; text: string };
+const AWAKE_MS = 30_000;
+const STATES: ClassState[] = ["待机", "听指令", "展示中", "待确认", "听作答", "评判"];
+
+export type BroadcastState = { t: "state"; shownId: string | null; nonce: number; result: ChoiceResult | null; answer: string; listening: boolean; lab: LabResult | null };
 
 function Console() {
   const { courseId, lessonId } = Route.useParams();
   const { data: course } = useSuspenseQuery(courseQuery(courseId));
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const unit = course.units.find((u) => u.lessons.some((l) => l.id === lessonId));
   const lesson = unit?.lessons.find((l) => l.id === lessonId);
   const assets = course.assets;
+  const flow = useMemo(
+    () => (lesson?.steps ?? []).map((s) => assets.find((a) => a.id === s.asset_id)).filter((a): a is AssetFull => !!a),
+    [lesson, assets],
+  );
   const choiceRubric = course.rubrics.find((r) => r.applies_to === "choice");
   const orderRubric = course.rubrics.find((r) => r.applies_to === "experiment-order");
   const concepts = assets.filter((a) => a.type === "concept");
+  const issues = useMemo(
+    () => preflight(flow, assets, course.rubrics, (lesson?.steps ?? []).filter((s) => !s.asset_id).length),
+    [flow, assets, course.rubrics, lesson],
+  );
 
-  const [state, setState] = useState<St>("待机");
+  const [started, setStarted] = useState(false);
+  const [state, setState] = useState<ClassState>("待机");
   const [shown, setShown] = useState<AssetFull | null>(null);
-  const [exercise, setExercise] = useState<AssetFull | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const [pending, setPending] = useState<AssetFull | null>(null);
+  const [candidates, setCandidates] = useState<AssetFull[]>([]);
+  const [result, setResult] = useState<ChoiceResult | null>(null);
+  const [lab, setLab] = useState<LabResult | null>(null);
+  const [answer, setAnswer] = useState("");
   const [logs, setLogs] = useState<Log[]>([]);
   const [input, setInput] = useState("");
+  const [labInput, setLabInput] = useState("");
   const [listening, setListening] = useState(false);
-  const [result, setResult] = useState<ChoiceResult | null>(null);
-  const [answer, setAnswer] = useState("");
   const [bubble, setBubble] = useState("说“你好，助教”唤醒我");
   const [tts, setTts] = useState(false);
-  const answerMode = useRef(false);
+  const [mic, setMic] = useState<"unknown" | "ok" | "none">("unknown");
+  const awakeUntil = useRef(0);
   const recRef = useRef<any>(null);
   const sessionId = useRef<Promise<string | null> | null>(null);
+  const chan = useRef<BroadcastChannel | null>(null);
+  const handleRef = useRef<(t: string, voice: boolean) => void>(() => {});
+  const labRef = useRef<(s: string[], ok?: boolean) => void>(() => {});
 
   useEffect(() => setTTS(tts), [tts]);
-  useEffect(() => () => recRef.current?.stop(), []);
+  useEffect(() => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    setMic(SR ? "ok" : "none");
+    return () => recRef.current?.stop();
+  }, []);
 
-  if (!lesson || !unit) return <p className="text-destructive">没有找到这节课。<Link to="/courses" className="underline">返回我的课程</Link></p>;
-
-  const log = (who: Who, text: string) =>
-    setLogs((l) => [{ t: new Date().toLocaleTimeString("zh-CN", { hour12: false }), who, text }, ...l].slice(0, 80));
-  const say = (text: string) => { setBubble(text); log("助教", text); speak(text); };
-
-  const record = async (kind: "choice" | "order", asset_title: string, student_text: string, score: number, comment: string) => {
-    if (!sessionId.current) {
+  // ===== 课堂记录 =====
+  const ensureSession = () => {
+    if (!sessionId.current && lesson)
       sessionId.current = (async () => {
         const { data } = await supabase.from("class_sessions").insert({ lesson_id: lesson.id, lesson_name: lesson.name, course_name: course.name }).select("id").single();
         return data?.id ?? null;
       })();
+    return sessionId.current!;
+  };
+  // 按发生顺序依次写入，保证课后记录的先后顺序正确
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const persist = (who: Who, kind: string, text: string) => {
+    const at = new Date().toISOString();
+    queue.current = queue.current.then(async () => {
+      const sid = await ensureSession();
+      if (sid) await supabase.from("session_events").insert({ session_id: sid, who, kind, text, created_at: at });
+    });
+    return queue.current;
+  };
+  const log = (who: Who, text: string, kind = "info") => {
+    setLogs((l) => [{ t: new Date().toLocaleTimeString("zh-CN", { hour12: false }), who, text }, ...l].slice(0, 120));
+    if (started) persist(who, kind, text);
+  };
+  const say = (text: string) => { setBubble(text); log("助教", text, "reply"); speak(text); };
+  const recordAnswer = async (kind: "choice" | "order", asset_title: string, student_text: string, score: number, comment: string) => {
+    const sid = await ensureSession();
+    if (sid) await supabase.from("answers").insert({ session_id: sid, kind, asset_title, student_text, score, comment });
+  };
+
+  // ===== 投影窗口同步 =====
+  useEffect(() => {
+    const c = new BroadcastChannel(`classroom-${lessonId}`);
+    chan.current = c;
+    c.onmessage = (e) => {
+      if (e.data?.t === "hello") setNonce((n) => n + 0.0001); // 触发重新广播
+      if (e.data?.t === "lab" && Array.isArray(e.data.student)) labRef.current(e.data.student, e.data.ok);
+    };
+    const onMsg = (e: MessageEvent) => { if (e.data?.type === "lab-result" && Array.isArray(e.data.student)) labRef.current(e.data.student, e.data.ok); };
+    window.addEventListener("message", onMsg);
+    return () => { c.close(); window.removeEventListener("message", onMsg); };
+  }, [lessonId]);
+  useEffect(() => {
+    const msg: BroadcastState = { t: "state", shownId: shown?.id ?? null, nonce: Math.floor(nonce), result, answer, listening: state === "听作答", lab };
+    chan.current?.postMessage(msg);
+  }, [shown, nonce, result, answer, state, lab]);
+
+  // ===== 动作 =====
+  const show = (a: AssetFull, confirmed = false) => {
+    setCandidates([]);
+    if (isMissing(a)) { setState("待机"); say(`「${a.title}」还没有上传文件，请到备课页补上`); return; }
+    if (a.require_confirm && !confirmed) {
+      setPending(a); setState("待确认");
+      say(`要打开「${a.title}」吗？说“确定”或按回车`);
+      return;
     }
-    const sid = await sessionId.current;
-    if (!sid) return;
-    await supabase.from("answers").insert({ session_id: sid, kind, asset_title, student_text, score, comment });
-    qc.invalidateQueries({ queryKey: ["sessions"] });
+    setPending(null);
+    setShown(a); setNonce((n) => Math.floor(n) + 1); setResult(null); setLab(null); setAnswer("");
+    setState("展示中");
+    log("系统", `展示：${a.title}`, "action");
+    say(a.type === "exercise" ? `已调出${a.title}，说“请同学回答”开始作答` : `好的，${a.title}`);
   };
 
-  const show = (a: AssetFull) => {
-    if (isMissing(a)) { setState("待机"); say(`「${a.title}」还没有上传文件，请到课件库检查`); return; }
-    setShown(a); setResult(null); setState("展示");
-    if (a.type === "exercise") setExercise(a);
-  };
-
-  const reset = () => {
+  const stop = () => {
     window.speechSynthesis?.cancel();
-    answerMode.current = false;
-    setState("待机"); say("已回到待机");
+    document.querySelectorAll("video,audio").forEach((m) => (m as HTMLMediaElement).pause());
+    setPending(null); setCandidates([]); awakeUntil.current = 0;
+    setState("待机"); say("好的，已停下");
   };
 
-  const firstExercise = () =>
-    lesson.steps.map((s) => assets.find((a) => a.id === s.asset_id)).find((a) => a?.type === "exercise") ?? assets.find((a) => a.type === "exercise");
+  const step = (d: number) => {
+    const i = shown ? flow.indexOf(shown) : -1;
+    const next = flow[Math.max(0, Math.min(flow.length - 1, i + d))];
+    if (!next || (shown && next.id === shown.id)) return say(d > 0 ? "已经是最后一个环节" : "已经是第一个环节");
+    show(next);
+  };
+
+  const currentExercise = () => (shown?.type === "exercise" ? shown : flow.find((a) => a.type === "exercise"));
 
   const judge = (text: string, ex: AssetFull) => {
-    if (!choiceRubric) return say("本课程缺少选择题评判标准，请到评判标准页补上");
+    if (!choiceRubric) return say("缺少选择题评分标准，请在课程设置里恢复默认");
     setAnswer(text); setState("评判");
     const r = judgeChoices(text, ex.questions, concepts, choiceRubric);
-    setTimeout(() => {
-      setResult(r); setState("反馈");
-      say(`${r.comment}，得分 ${r.score}。`);
-      answerMode.current = false;
-      record("choice", ex.title, text, r.score, r.comment);
-    }, 600);
+    setResult(r); setState("展示中");
+    say(`${r.comment}，得分 ${r.score}。`);
+    log("系统", `评判「${ex.title}」：${r.score} 分（${r.comment}）`, "judge");
+    recordAnswer("choice", ex.title, text, r.score, r.comment);
   };
 
-  const handle = (text: string, who: "教师" | "学生" = answerMode.current ? "学生" : "教师") => {
-    if (!text.trim()) return;
-    log(who, text);
-    if (who === "学生") {
-      const ex = exercise ?? firstExercise();
-      if (!ex) return say("本课还没有练习题");
-      return judge(text, ex);
-    }
-    setState("执行");
-    const m = matchIntent(text, course.vocabulary, assets);
-    setTimeout(() => {
-      switch (m.intent) {
-        case "WAKE": setState("听指令"); return say(ASSISTANT_REPLY);
-        case "STOP": return reset();
-        case "START_ANSWER": {
-          const ex = shown?.type === "exercise" ? shown : exercise ?? firstExercise();
-          if (!ex) { setState("待机"); return say("本课还没有练习题"); }
-          if (shown?.id !== ex.id) show(ex);
-          answerMode.current = true; setState("听作答"); setResult(null);
-          return say("请同学作答，例如：第一题选 A");
-        }
-        case "JUDGE":
-          if (answer && exercise) judge(answer, exercise); else say("还没有收到学生作答");
-          return;
-        case "UNKNOWN":
-          setState("待机"); return say("没听懂，请换种说法");
-        default:
-          if (m.asset) { show(m.asset); if (!isMissing(m.asset)) say(`已打开：${m.asset.title}`); }
-          else { setState("待机"); say("本课程里没有找到对应的课件"); }
-      }
-    }, 400);
+  const judgeLab = (student: string[], pageOk?: boolean) => {
+    const a = shown;
+    if (!a || a.type !== "experiment") return;
+    if (!orderRubric) return say("缺少实验评分标准，请在课程设置里恢复默认");
+    const correct = parseOrder(a.content);
+    // 实验网页自己判了对错、但备课时没填正确顺序时，以网页回传的结果为准
+    const r = correct.length < 2 && typeof pageOk === "boolean"
+      ? { ok: pageOk, score: pageOk ? orderRubric.score_correct : orderRubric.score_wrong, comment: pageOk ? `操作正确！顺序：${student.join(" → ")}` : `顺序有误。你的顺序：${student.join(" → ")}` }
+      : judgeOrder(student, correct, orderRubric);
+    setLab({ score: r.score, comment: r.comment, ok: r.ok });
+    say(r.comment);
+    log("系统", `实验评判「${a.title}」：${r.score} 分`, "judge");
+    recordAnswer("order", a.title, student.join(" → "), r.score, r.comment);
   };
+  labRef.current = judgeLab;
+
+  const handle = (text: string, viaVoice: boolean) => {
+    if (!text.trim()) return;
+    const m = matchIntent(text, course.vocabulary, assets, { lessonAssets: flow, current: shown });
+    const awake = Date.now() < awakeUntil.current;
+    const effective: ClassState = state === "听作答" || state === "待确认" ? state : awake ? "听指令" : "待机";
+    const route = routeInput(effective, m, viaVoice);
+    if (route === "ignore") { log("教师", `（未唤醒，忽略）${text}`); setBubble("先说“你好，助教”唤醒我"); return; }
+    if (route === "answer") {
+      log("学生", text, "answer");
+      const ex = currentExercise();
+      if (!ex) return say("本课还没有练习题");
+      setAnswer(text);
+      return say("收到。说“作答结束”或“评判一下”出结果");
+    }
+    log("教师", text, "command");
+    if (m.woke || viaVoice) awakeUntil.current = Date.now() + AWAKE_MS;
+    if (state === "待确认" && pending) {
+      if (m.intent === "CONFIRM") return show(pending, true);
+      setPending(null);
+    }
+    switch (m.intent) {
+      case "WAKE": setState("听指令"); return say(ASSISTANT_REPLY);
+      case "STOP": return stop();
+      case "CONFIRM": return say("现在没有需要确认的操作");
+      case "NEXT": return step(1);
+      case "PREV": return step(-1);
+      case "REPEAT": return shown ? show(shown, true) : say("还没有展示任何内容");
+      case "START_ANSWER": {
+        const ex = currentExercise();
+        if (!ex) return say("本课还没有练习题");
+        if (shown?.id !== ex.id) show(ex, true);
+        setResult(null); setAnswer(""); setState("听作答");
+        return say("请同学作答，例如：第一题选 A");
+      }
+      case "JUDGE": {
+        const ex = currentExercise();
+        if (!ex || !answer) { setState(shown ? "展示中" : "待机"); return say("还没有收到同学的回答"); }
+        return judge(answer, ex);
+      }
+      case "UNKNOWN": {
+        const c = suggest(text, assets);
+        setCandidates(c);
+        return say(c.length ? "没有完全听懂，您是要打开下面哪一个？" : "没听懂，请换种说法");
+      }
+      default:
+        if (m.asset) return show(m.asset);
+        return say("本课程里没有找到对应的内容");
+    }
+  };
+  handleRef.current = handle;
 
   const toggleMic = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { say("当前浏览器不支持语音识别，请用文字输入（推荐使用 Chrome）"); return; }
+    if (!SR) { say("当前浏览器不支持语音识别，请用打字输入（推荐使用 Chrome）"); return; }
     if (listening) { recRef.current?.stop(); return; }
-    const rec = new SR(); rec.lang = "zh-CN"; rec.interimResults = false;
-    rec.onresult = (e: any) => handle(e.results[0][0].transcript);
-    rec.onerror = () => say("没有听清，请再说一次");
+    const rec = new SR(); rec.lang = "zh-CN"; rec.interimResults = false; rec.continuous = true;
+    rec.onresult = (e: any) => { const r = e.results[e.results.length - 1]; if (r?.isFinal) handleRef.current(r[0].transcript, true); };
+    rec.onerror = (e: any) => { if (e.error === "not-allowed") { setMic("none"); say("没有麦克风权限，请在浏览器地址栏允许麦克风"); } };
     rec.onend = () => setListening(false);
     rec.start(); recRef.current = rec; setListening(true);
-    if (!answerMode.current) setState("听指令");
   };
 
-  const activeIdx = lesson.steps.findIndex((s) => s.asset_id === shown?.id);
+  // ===== 快捷键兜底（FR-C5） =====
+  useEffect(() => {
+    if (!started) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "Escape") { e.preventDefault(); handleRef.current("停一下", false); }
+      else if (e.key === "ArrowRight") handleRef.current("下一个", false);
+      else if (e.key === "ArrowLeft") handleRef.current("上一个", false);
+      else if (e.key === "Enter") handleRef.current("确定", false);
+      else if (e.key === " ") {
+        e.preventDefault();
+        document.querySelectorAll("video,audio").forEach((m) => { const v = m as HTMLMediaElement; v.paused ? v.play() : v.pause(); });
+      } else if (/^[1-9]$/.test(e.key)) { const a = flow[Number(e.key) - 1]; if (a) { log("教师", `按键 ${e.key}`); show(a); } }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (!lesson || !unit) return <p className="text-destructive">没有找到这节课。<Link to="/courses" className="underline">返回我的课程</Link></p>;
+
+  const begin = async () => {
+    setStarted(true);
+    await ensureSession();
+    persist("系统", "start", `开始上课：${lesson.name}`);
+    setLogs([{ t: new Date().toLocaleTimeString("zh-CN", { hour12: false }), who: "系统", text: "开始上课" }]);
+  };
+  const end = async () => {
+    if (!confirm("确定下课吗？本节课的记录会保存下来。")) return;
+    recRef.current?.stop();
+    const sid = await ensureSession();
+    if (sid) {
+      await persist("系统", "end", "下课");
+      await supabase.from("class_sessions").update({ ended_at: new Date().toISOString() }).eq("id", sid);
+    }
+    await qc.invalidateQueries({ queryKey: ["sessions"] });
+    navigate({ to: "/sessions", search: sid ? { id: sid } : {} });
+  };
+  const openProjector = () => window.open(`/projector/${courseId}/${lessonId}`, `projector-${lessonId}`, "popup,width=1280,height=800");
+
+  if (!started)
+    return <Preflight lessonName={lesson.name} courseId={courseId} issues={issues} mic={mic} onStart={begin} />;
+
+  const activeIdx = shown ? flow.indexOf(shown) : -1;
+  const weak = result ? remedies(result.weakConcepts, assets) : [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-4">
-        <div>
-          <Link to="/courses/$courseId" params={{ courseId }} className="label-caps hover:text-foreground">{course.name} · {unit.name}</Link>
-          <h1 className="mt-1 font-display text-3xl font-bold">{lesson.name}</h1>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3 border-b pb-3">
+        <div className="mr-auto">
+          <div className="label-caps">{course.name} · {unit.name}</div>
+          <h1 className="font-display text-2xl font-bold">{lesson.name}</h1>
         </div>
-        <ol className="flex flex-wrap items-center gap-1">
-          {lesson.steps.map((s, i) => {
-            const a = assets.find((x) => x.id === s.asset_id);
-            return (
-              <li key={s.id} className="flex items-center gap-1">
-                <button disabled={!a} onClick={() => { if (a) { log("教师", `点选：${s.label}`); show(a); } }}
-                  className={`flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm transition hover:bg-secondary disabled:opacity-40 ${activeIdx === i ? "text-primary" : activeIdx > i ? "text-foreground" : "text-muted-foreground"}`}>
-                  <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] ${activeIdx === i ? "border-primary bg-primary text-primary-foreground" : activeIdx > i ? "border-foreground" : ""}`}>{i + 1}</span>
-                  {s.label}
-                </button>
-                {i < lesson.steps.length - 1 && <span className="h-px w-4 bg-border" />}
-              </li>
-            );
-          })}
-          {lesson.steps.length === 0 && <li className="text-sm text-muted-foreground">本课还没有教学步骤，<Link to="/courses/$courseId" params={{ courseId }} className="underline">去添加</Link></li>}
-        </ol>
+        <span className="rounded-full border border-primary px-3 py-1 text-sm text-primary">● {state}</span>
+        <button onClick={openProjector} className="rounded-md border px-3 py-1.5 text-sm hover:bg-secondary">打开投影窗口</button>
+        <button onClick={end} className="rounded-md bg-foreground px-3 py-1.5 text-sm text-background">下课</button>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        <section className="panel relative min-h-[620px] overflow-hidden">
-          <div className="flex items-center justify-between border-b px-7 py-3 text-xs text-muted-foreground">
-            <span>{shown ? `${typeLabel[shown.type as AssetType]} · ${shown.code}` : "课堂展示区"}</span>
-            <span>{lesson.name}</span>
-          </div>
-          <div className="p-8">
-            {!shown ? (
-              <div className="flex min-h-[480px] flex-col items-center justify-center text-center">
-                <div className="seal mb-6">助教</div>
-                <p className="font-display text-3xl font-bold">等待老师的指令</p>
-                <p className="mt-3 max-w-sm text-sm text-muted-foreground">先说“你好，助教”，再说出要展示的内容；也可以点上方的教学步骤。</p>
-              </div>
-            ) : (
-              <>
-                <h2 className="mb-6 font-display text-3xl font-bold">{shown.title}</h2>
-                {shown.type === "exercise" ? (
-                  <ExerciseView ex={shown} result={result} state={state} answer={answer} />
-                ) : shown.type === "experiment" ? (
-                  <OrderLab key={shown.id} asset={shown} rubric={orderRubric} onJudged={(r, st) => {
-                    setState("反馈"); log("助教", `实验评判 ${r.score} 分：${r.comment}`); setBubble(r.comment);
-                    record("order", shown.title, st.join(" → "), r.score, r.comment);
-                  }} />
-                ) : shown.storage_path ? (
-                  <MediaView asset={shown} />
-                ) : shown.content === "builtin:clearance-flow" ? (
-                  <ClearanceFlow />
-                ) : (
-                  <p className="max-w-3xl whitespace-pre-wrap font-display text-2xl leading-[1.9]">{shown.content || "（这个课件还没有内容）"}</p>
-                )}
-              </>
-            )}
-          </div>
+      <div className="grid gap-4 lg:grid-cols-[220px_1fr_340px]">
+        <nav className="panel h-fit p-3">
+          <div className="label-caps mb-2 px-1">本节课流程</div>
+          <ol className="space-y-1">
+            {flow.map((a, i) => (
+              <li key={a.id}>
+                <button onClick={() => { log("教师", `点选：${a.title}`); show(a); }}
+                  className={`flex w-full items-start gap-2 rounded-md px-2 py-2 text-left text-sm transition hover:bg-secondary ${activeIdx === i ? "bg-secondary text-primary" : ""}`}>
+                  <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${activeIdx === i ? "border-primary bg-primary text-primary-foreground" : ""}`}>{i + 1}</span>
+                  <span>
+                    <span className="block">{a.title}</span>
+                    <span className="text-[11px] text-muted-foreground">{typeLabel[a.type as AssetType]}{a.triggers[0] && ` · “${a.triggers[0]}”`}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 border-t pt-2 px-1 text-[11px] leading-relaxed text-muted-foreground">快捷键：数字键跳环节 · ← → 上下一个 · 空格暂停 · Esc 停止 · 回车确认</p>
+        </nav>
+
+        <section className="panel min-h-[600px] overflow-hidden p-7">
+          <Stage asset={shown} result={result} answer={answer} listening={state === "听作答"} lab={lab} nonce={nonce} onLabResult={judgeLab} />
         </section>
 
         <aside className="flex flex-col gap-4">
           <div className="panel p-5">
-            <div className="flex items-center justify-between">
-              <span className="label-caps">系统状态</span>
-              <span className="font-display text-lg text-primary">{state}</span>
+            <div className="flex gap-1">
+              {STATES.map((s) => <div key={s} title={s} className={`h-1.5 flex-1 rounded-full ${state === s ? "bg-primary" : "bg-muted"}`} />)}
             </div>
-            <div className="mt-3 flex gap-1">
-              {STATES.map((s) => <div key={s} title={s} className={`h-1.5 flex-1 rounded-full transition ${state === s ? "bg-primary" : "bg-muted"}`} />)}
-            </div>
-            <div className="mt-1.5 flex justify-between text-[10px] text-muted-foreground">{STATES.map((s) => <span key={s}>{s}</span>)}</div>
+            <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">{STATES.map((s) => <span key={s}>{s}</span>)}</div>
 
-            <div className="mt-5 flex items-center gap-4">
-              <button onClick={toggleMic} aria-label="点击说话"
+            <div className="mt-4 flex items-center gap-4">
+              <button onClick={toggleMic} aria-label={listening ? "停止收音" : "开始收音"}
                 className={`flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full border-2 border-primary text-xs font-medium transition ${listening ? "pulse-ring bg-primary text-primary-foreground" : "text-primary hover:bg-secondary"}`}>
-                <span className="text-2xl">🎙</span>{listening ? "聆听中" : "说话"}
+                <span className="text-2xl">🎙</span>{listening ? "收音中" : "开始收音"}
               </button>
               <div className="flex-1 rounded-md border bg-secondary px-3 py-2.5 text-sm">
                 <span className="label-caps block">助教</span>
@@ -230,35 +350,61 @@ function Console() {
               </div>
             </div>
 
-            <form onSubmit={(e) => { e.preventDefault(); handle(input); setInput(""); }} className="mt-4 flex gap-2">
-              <input value={input} onChange={(e) => setInput(e.target.value)} aria-label="指令输入"
-                placeholder={state === "听作答" ? "输入学生答案，如：1A 2B 3C" : "输入指令，如：展示动画"}
+            {pending && (
+              <div className="mt-4 flex items-center gap-2 rounded-md border border-primary p-3 text-sm">
+                <span className="flex-1">打开「{pending.title}」？</span>
+                <button onClick={() => handle("确定", false)} className="rounded-md bg-primary px-3 py-1 text-primary-foreground">确定</button>
+                <button onClick={() => { setPending(null); setState("待机"); }} className="rounded-md border px-3 py-1">取消</button>
+              </div>
+            )}
+            {candidates.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {candidates.map((c) => <button key={c.id} onClick={() => show(c)} className="rounded-md border px-3 py-1.5 text-sm hover:border-primary">{c.title}</button>)}
+              </div>
+            )}
+
+            <form onSubmit={(e) => { e.preventDefault(); handle(input, false); setInput(""); }} className="mt-4 flex gap-2">
+              <input value={input} onChange={(e) => setInput(e.target.value)} aria-label="打字输入"
+                placeholder={state === "听作答" ? "输入同学的回答，如：1A 2B 3C" : "也可以打字，如：展示动画"}
                 className="flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
               <button className="rounded-md bg-foreground px-3 text-sm text-background">发送</button>
             </form>
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {["你好，助教", "请同学回答", "评判一下", "停一下"].map((q) => (
-                <button key={q} onClick={() => handle(q, "教师")} className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:border-foreground hover:text-foreground">{q}</button>
+              {(state === "听作答" ? ["作答结束", "停一下"] : ["请同学回答", "下一个", "再放一遍", "停一下"]).map((q) => (
+                <button key={q} onClick={() => handle(q, false)} className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:border-foreground hover:text-foreground">{q}</button>
               ))}
             </div>
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                <input type="checkbox" checked={tts} onChange={(e) => setTts(e.target.checked)} className="accent-primary" />朗读评语
-              </label>
-              <button onClick={reset} className="rounded-md border px-3 py-1.5 text-sm hover:bg-secondary">回到待机</button>
-            </div>
+            {shown?.type === "experiment" && (
+              <form onSubmit={(e) => { e.preventDefault(); const s = parseOrder(labInput); if (s.length) { log("教师", `录入实验结果：${s.join(" → ")}`); judgeLab(s); setLabInput(""); } }} className="mt-4 border-t pt-3">
+                <span className="label-caps">录入同学的操作结果</span>
+                <div className="mt-1 flex gap-2">
+                  <input value={labInput} onChange={(e) => setLabInput(e.target.value)} placeholder="如：报关，查验，征税，放行" className="flex-1 rounded-md border bg-background px-3 py-1.5 text-sm" />
+                  <button className="rounded-md border px-3 text-sm">评判</button>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">实验页面会自动回传结果；没回传时可以在这里录入。</p>
+              </form>
+            )}
+            <label className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={tts} onChange={(e) => setTts(e.target.checked)} className="accent-primary" />朗读助教的回复（预留功能，效果视电脑而定）
+            </label>
           </div>
 
-          <div className="panel min-h-0 flex-1 p-5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="label-caps">课堂记录</span>
-              <Link to="/sessions" className="text-xs text-muted-foreground hover:text-foreground">历次成绩 →</Link>
+          {weak.length > 0 && (
+            <div className="panel border-accent p-5">
+              <span className="label-caps">建议补救</span>
+              <p className="mt-1 text-sm">同学在「{result!.weakConcepts.map((c) => concepts.find((x) => x.code === c)?.title ?? c).join("、")}」上出错，可以打开：</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {weak.map((a) => <button key={a.id} onClick={() => { log("教师", `补救：${a.title}`); show(a); }} className="rounded-md border px-3 py-1.5 text-sm hover:border-primary">{typeLabel[a.type as AssetType]} · {a.title}</button>)}
+              </div>
             </div>
-            <div className="max-h-[300px] overflow-y-auto pr-1 text-xs">
-              {logs.length === 0 && <p className="py-2 text-muted-foreground">暂无记录</p>}
+          )}
+
+          <div className="panel min-h-0 flex-1 p-5">
+            <span className="label-caps">本节课记录</span>
+            <div className="mt-2 max-h-[280px] overflow-y-auto pr-1 text-xs">
               {logs.map((l, i) => (
                 <div key={i} className="grid grid-cols-[36px_1fr] gap-2 border-b border-dashed py-2">
-                  <span className={l.who === "助教" ? "text-accent" : l.who === "学生" ? "text-success" : "text-primary"}>{l.who}</span>
+                  <span className={l.who === "助教" ? "text-accent" : l.who === "学生" ? "text-success" : l.who === "系统" ? "text-muted-foreground" : "text-primary"}>{l.who}</span>
                   <div><div>{l.text}</div><div className="mt-0.5 text-[10px] text-muted-foreground">{l.t}</div></div>
                 </div>
               ))}
@@ -270,42 +416,31 @@ function Console() {
   );
 }
 
-function ExerciseView({ ex, result, state, answer }: { ex: AssetFull; result: ChoiceResult | null; state: St; answer: string }) {
-  if (ex.questions.length === 0) return <p className="text-muted-foreground">这套练习题还没有题目。</p>;
+function Preflight({ lessonName, courseId, issues, mic, onStart }: {
+  lessonName: string; courseId: string; issues: ReturnType<typeof preflight>; mic: "unknown" | "ok" | "none"; onStart: () => void;
+}) {
+  const errors = issues.filter((i) => i.level === "error");
   return (
-    <div className="space-y-6">
-      {ex.questions.map((q, n) => {
-        const it = result?.items[n];
-        return (
-          <div key={q.id} className="border-b border-dashed pb-5 last:border-0">
-            <div className="flex items-baseline gap-3">
-              <span className="font-display text-xl text-primary">{n + 1}.</span>
-              <p className="font-display text-xl">{q.text}</p>
-              {it && <span className={`ml-auto shrink-0 text-sm ${it.ok ? "text-success" : "text-destructive"}`}>{it.ok ? "✓ 正确" : `✗ 学生选 ${it.pick ?? "未答"}`}</span>}
-            </div>
-            <div className="mt-3 grid gap-2 pl-7 sm:grid-cols-3">
-              {q.options.map((o) => {
-                const letter = o.trim()[0]?.toUpperCase();
-                const isAns = it && letter === q.answer;
-                const isWrongPick = it && !it.ok && letter === it.pick;
-                return <div key={o} className={`rounded-md border px-3 py-2 text-sm ${isAns ? "border-success bg-success/10" : isWrongPick ? "border-destructive bg-destructive/10 line-through" : ""}`}>{o}</div>;
-              })}
-            </div>
-            {it && !it.ok && <p className="mt-2 pl-7 text-sm text-muted-foreground">{it.feedback}</p>}
-          </div>
-        );
-      })}
-      {state === "听作答" && <p className="text-sm text-primary">● 正在听学生作答…</p>}
-      {state === "评判" && <p className="text-sm text-muted-foreground">评判中…</p>}
-      {result && (
-        <div className="flex items-center gap-5 border-t-2 border-foreground pt-4">
-          <span className={`font-display text-6xl font-bold ${result.pass ? "text-success" : "text-destructive"}`}>{result.score}</span>
-          <div>
-            <div className="font-display text-lg">{result.comment}</div>
-            <div className="text-xs text-muted-foreground">学生答案：“{answer}”</div>
-          </div>
-        </div>
-      )}
+    <div className="mx-auto max-w-2xl py-8">
+      <div className="label-caps">课前自检</div>
+      <h1 className="mt-1 font-display text-3xl font-bold">{lessonName}</h1>
+      <ul className="panel mt-6 divide-y divide-dashed">
+        <li className="flex gap-3 p-4 text-sm">
+          <span className={mic === "ok" ? "text-success" : "text-accent"}>{mic === "ok" ? "✓" : "!"}</span>
+          {mic === "ok" ? "这个浏览器可以用麦克风语音识别（第一次会询问麦克风权限）" : "这个浏览器不支持语音识别，可以用打字和快捷键上课；建议换 Chrome"}
+        </li>
+        {issues.length === 0 && <li className="flex gap-3 p-4 text-sm"><span className="text-success">✓</span>课件、题目、口令和评分标准都已就绪</li>}
+        {issues.map((i, k) => (
+          <li key={k} className="flex gap-3 p-4 text-sm">
+            <span className={i.level === "error" ? "text-destructive" : "text-accent"}>{i.level === "error" ? "✗" : "!"}</span>{i.text}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6 flex items-center gap-3">
+        <button onClick={onStart} className="rounded-md bg-primary px-6 py-3 text-primary-foreground">{errors.length ? "仍然开始上课" : "开始上课"}</button>
+        <Link to="/courses/$courseId" params={{ courseId }} className="rounded-md border px-4 py-3 text-sm hover:bg-secondary">回去备课</Link>
+        {errors.length > 0 && <span className="text-sm text-destructive">有 {errors.length} 个问题，上课时相关环节会提示缺失</span>}
+      </div>
     </div>
   );
 }

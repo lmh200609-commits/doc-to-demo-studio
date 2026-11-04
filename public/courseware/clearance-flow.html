@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>清关流程图动画</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:"Microsoft YaHei", sans-serif; background:#0f172a; color:#e2e8f0;
+         display:flex; flex-direction:column; align-items:center; justify-content:center;
+         height:100vh; }
+  .title { font-size:36px; margin-bottom:48px; color:#fbbf24; letter-spacing:2px; }
+  .flow { display:flex; gap:26px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .step { background:#1e293b; border:2px solid #38bdf8; border-radius:14px;
+          padding:22px 30px; font-size:24px; min-width:110px; text-align:center;
+          opacity:0; animation:pop .6s ease forwards; }
+  .step:nth-child(1){ animation-delay:.2s; } .step:nth-child(2){ animation-delay:.9s; }
+  .step:nth-child(3){ animation-delay:1.6s; } .step:nth-child(4){ animation-delay:2.3s; }
+  .arrow { font-size:32px; color:#38bdf8; }
+  .note { margin-top:60px; color:#94a3b8; font-size:16px; }
+  @keyframes pop { from { opacity:0; transform:scale(.5); } to { opacity:1; transform:scale(1); } }
+</style>
+</head>
+<body>
+  <div class="title">跨境物流 · 清关流程图</div>
+  <div class="flow">
+    <div class="step">报关</div><div class="arrow">→</div>
+    <div class="step">查验</div><div class="arrow">→</div>
+    <div class="step">征税</div><div class="arrow">→</div>
+    <div class="step">放行</div>
+  </div>
+  <div class="note">（演示动画占位：四个步骤依次弹出）</div>
+</body>
+</html>
