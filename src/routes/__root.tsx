@@ -4,22 +4,26 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useNavigate,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { User } from "@supabase/supabase-js";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { supabase } from "@/integrations/supabase/client";
+import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-[60vh] items-center justify-center px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold">404</h1>
+        <h1 className="font-display text-7xl font-bold">404</h1>
         <p className="mt-2 text-sm text-muted-foreground">页面不存在</p>
-        <Link to="/" className="mt-6 inline-block rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">返回控制台</Link>
+        <Link to="/" className="mt-6 inline-block rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">返回首页</Link>
       </div>
     </div>
   );
@@ -32,9 +36,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-[60vh] items-center justify-center px-4">
       <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold">页面加载失败</h1>
+        <h1 className="font-display text-xl font-semibold">页面加载失败</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : ""}</p>
         <button onClick={() => { router.invalidate(); reset(); }} className="mt-6 rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">重试</button>
       </div>
     </div>
@@ -46,8 +51,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "AI 智能课堂课件调用系统" },
-      { name: "description", content: "语音调用课件、自动评判学生作答的课堂助教演示" },
+      { title: "小助教 · 智能课堂" },
+      { name: "description", content: "老师自己编排课件、口令与评判标准，课堂上用语音调用课件并自动评判学生作答。" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -73,37 +78,60 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
-const nav = [
-  { to: "/", label: "课堂控制台" },
-  { to: "/assets", label: "课件资产库" },
-  { to: "/vocabulary", label: "口令词表" },
-  { to: "/rubrics", label: "评判标准" },
-  { to: "/lab/a9", label: "实验 A9" },
-] as const;
-
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
+  const navigate = useNavigate();
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setUser(data.user ?? null));
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+      setUser(session?.user ?? null);
+      router.invalidate();
+      if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
+    });
+    return () => data.subscription.unsubscribe();
+  }, [router, queryClient]);
+
+  const signOut = async () => {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await supabase.auth.signOut();
+    navigate({ to: "/auth", replace: true });
+  };
+
+  const linkCls = "border-b-2 border-transparent py-1.5 text-muted-foreground hover:text-foreground";
+  const activeCls = { className: "border-primary! text-foreground font-medium" };
+
   return (
     <QueryClientProvider client={queryClient}>
-      <header className="sticky top-0 z-10 border-b bg-background">
+      <header className="sticky top-0 z-20 border-b bg-background">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-6 px-5 py-3">
-          <div className="flex items-center gap-3">
+          <Link to="/" className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-sm bg-primary font-display text-lg font-bold text-primary-foreground">课</div>
             <div>
               <div className="font-display text-base font-bold leading-tight">小助教 · 智能课堂</div>
-              <div className="label-caps">清关 · 第 6 课</div>
+              <div className="label-caps">课件编排 · 课堂播控</div>
             </div>
-          </div>
-          <nav className="ml-auto flex flex-wrap gap-5 text-sm">
-            {nav.map((n) => (
-              <Link key={n.to} to={n.to} activeOptions={{ exact: true }}
-                className="border-b-2 border-transparent py-1.5 text-muted-foreground hover:text-foreground"
-                activeProps={{ className: "border-primary! text-foreground font-medium" }}>{n.label}</Link>
-            ))}
+          </Link>
+          <nav className="ml-auto flex flex-wrap items-center gap-5 text-sm">
+            {user ? (
+              <>
+                <Link to="/courses" className={linkCls} activeProps={activeCls}>我的课程</Link>
+                <Link to="/sessions" className={linkCls} activeProps={activeCls}>课堂记录</Link>
+                <span className="hidden text-xs text-muted-foreground md:inline">{user.email}</span>
+                <button onClick={signOut} className="rounded-md border px-3 py-1.5 text-xs hover:bg-secondary">退出</button>
+              </>
+            ) : (
+              <Link to="/auth" className="rounded-md bg-foreground px-3 py-1.5 text-background">老师登录</Link>
+            )}
           </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-[1500px] px-5 py-5"><Outlet /></main>
+      <main className="mx-auto max-w-[1500px] px-5 py-6"><Outlet /></main>
+      <Toaster position="top-center" />
     </QueryClientProvider>
   );
 }
