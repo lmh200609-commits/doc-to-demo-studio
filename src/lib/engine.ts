@@ -53,6 +53,17 @@ function bestPhrase<T>(t: string, items: T[], phrases: (x: T) => string[]) {
   return best;
 }
 
+/** 系统级控制口令：即使课程词表里漏写，也保证“停一下”“作答结束”等永远可用 */
+const CORE: Partial<Record<Intent, string[]>> = {
+  WAKE: ["你好助教"], STOP: ["停一下"], CONFIRM: ["确定"], NEXT: ["下一个"], PREV: ["上一个"],
+  REPEAT: ["再放一遍"], START_ANSWER: ["请同学回答"], JUDGE: ["作答结束", "评判一下"],
+};
+function withCore(vocab: EVocab[]): EVocab[] {
+  const out = vocab.map((v) => ({ ...v, keywords: [...v.keywords, ...(CORE[v.intent as Intent] ?? [])] }));
+  for (const [intent, kws] of Object.entries(CORE)) if (!out.some((v) => v.intent === intent)) out.push({ phrase: kws[0]!, intent, keywords: kws });
+  return out;
+}
+
 const hasKw = (t: string, v: EVocab) => v.keywords.find((k) => normalize(k) && t.includes(normalize(k)));
 
 export type Match<A> = { intent: Intent; asset?: A | undefined; matched?: string | undefined; woke?: boolean };
@@ -64,6 +75,7 @@ export type Match<A> = { intent: Intent; asset?: A | undefined; matched?: string
 export function matchIntent<A extends EAsset>(text: string, vocab: EVocab[], assets: A[], ctx: { lessonAssets?: A[]; current?: A | null } = {}): Match<A> {
   let t = normalize(text);
   if (!t) return { intent: "UNKNOWN" };
+  vocab = withCore(vocab);
   // 唤醒词可以和指令连着说：“你好助教，展示动画”
   const wake = vocab.find((v) => v.intent === "WAKE");
   let woke = false;

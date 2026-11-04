@@ -46,12 +46,12 @@ export function parsePack(files: { name: string; json: any }[]): NPack {
       }
     }
     if (Array.isArray(json?.concepts)) {
-      for (const c of json.concepts)
-        pack.assets.unshift({
+      json.concepts.forEach((c: any, i: number) =>
+        pack.assets.splice(i, 0, {
           code: String(c.id), type: "concept", title: String(c.name), aliases: [String(c.name)], triggers: [`解释${c.name}`],
           content: String(c.explanation ?? ""), misconceptions: arr(c.misconceptions).join("；"), related_codes: arr(c.related),
           require_confirm: false, questions: null, file: null,
-        });
+        }));
     }
     if (Array.isArray(json?.rubrics)) {
       for (const r of json.rubrics)
