@@ -8,3 +8,9 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Architecture rules
+- Course content (courses/units/lessons/steps/assets/questions/vocabulary/rubrics) lives in the database; `src/lib/engine.ts` stays pure and receives that data as arguments — engine and content stay separate so a new course needs no code change.
+- Every app table carries `owner_id` with an `owner_id = auth.uid()` RLS policy; the browser client reads/writes directly under RLS (no server functions needed for owner-scoped CRUD).
+- Uploaded courseware goes to the private `courseware` bucket under `<uid>/<courseId>/…` and is shown via short-lived signed URLs.
+- New sign-ups get a sample course via the `seed_demo_course` trigger; course duplication goes through the `duplicate_course` RPC.
