@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>A9 清关模拟实验</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:"Microsoft YaHei", sans-serif; background:#f8fafc; color:#0f172a;
+         display:flex; flex-direction:column; align-items:center; padding:48px 20px; }
+  h1 { color:#1f4e79; margin-bottom:12px; }
+  .desc { color:#475569; margin-bottom:32px; }
+  #steps { display:flex; gap:16px; flex-wrap:wrap; justify-content:center; margin-bottom:32px; }
+  #steps button { font-size:20px; padding:16px 28px; border-radius:12px; border:2px solid #38bdf8;
+                  background:#fff; cursor:pointer; transition:.2s; }
+  #steps button:hover { background:#e0f2fe; }
+  #steps button:disabled { opacity:.35; cursor:not-allowed; }
+  #log { font-size:18px; color:#334155; margin-bottom:20px; min-height:28px; }
+  #result { font-size:22px; font-weight:bold; padding:16px 24px; border-radius:12px; }
+  #result.ok { color:#15803d; background:#dcfce7; }
+  #result.bad { color:#b91c1c; background:#fee2e2; }
+  button.reset { margin-top:24px; padding:10px 22px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; cursor:pointer; }
+</style>
+</head>
+<body>
+  <h1>A9 清关流程排序实验</h1>
+  <p class="desc">请按【正确顺序】依次点击下面四个步骤：</p>
+  <div id="steps">
+    <button data-s="查验">查验</button>
+    <button data-s="征税">征税</button>
+    <button data-s="报关">报关</button>
+    <button data-s="放行">放行</button>
+  </div>
+  <div id="log"></div>
+  <div id="result"></div>
+  <button class="reset" onclick="reset()">重新开始</button>
+  <script>
+    const correct = ["报关","查验","征税","放行"];
+    let picked = [];
+    const log = document.getElementById("log");
+    const result = document.getElementById("result");
+    document.querySelectorAll("#steps button").forEach(b => {
+      b.onclick = () => {
+        picked.push(b.dataset.s);
+        b.disabled = true;
+        log.textContent = "你的选择顺序：" + picked.join(" → ");
+        if (picked.length === 4) {
+          const ok = JSON.stringify(picked) === JSON.stringify(correct);
+          result.textContent = ok
+            ? "✅ 操作正确！报关 → 查验 → 征税 → 放行"
+            : "❌ 顺序有误。你的顺序：" + picked.join(" → ") + "；正确答案：报关 → 查验 → 征税 → 放行";
+          result.className = ok ? "ok" : "bad";
+          try { parent.postMessage({ type: "lab-result", student: picked.slice(), ok }, "*"); } catch (e) {}
+        }
+      };
+    });
+    function reset() {
+      picked = []; log.textContent = ""; result.textContent = ""; result.className = "";
+      document.querySelectorAll("#steps button").forEach(b => { b.disabled = false; });
+    }
+  </script>
+</body>
+</html>

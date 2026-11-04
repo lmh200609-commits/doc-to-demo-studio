@@ -59,20 +59,36 @@ export const courseQuery = (id: string) =>
     },
   });
 
+export type SessionEvent = Tables<"session_events">;
+export type Answer = Tables<"answers">;
+export type SessionFull = Tables<"class_sessions"> & { answers: Answer[]; session_events: SessionEvent[] };
+
 export const sessionsQuery = queryOptions({
   queryKey: ["sessions"],
-  queryFn: async () => {
+  queryFn: async (): Promise<SessionFull[]> => {
     const { data, error } = await supabase
       .from("class_sessions")
-      .select("*, answers(*)")
+      .select("*, answers(*), session_events(*)")
       .order("started_at", { ascending: false })
       .limit(200);
     if (error) throw error;
+    const byTime = <T extends { created_at: string }>(a: T, b: T) => a.created_at.localeCompare(b.created_at);
     return data
-      .filter((s) => s.answers.length > 0)
-      .map((s) => ({ ...s, answers: [...s.answers].sort((a, b) => a.created_at.localeCompare(b.created_at)) }));
+      .filter((s) => s.answers.length > 0 || s.session_events.length > 0)
+      .map((s) => ({ ...s, answers: [...s.answers].sort(byTime), session_events: [...s.session_events].sort(byTime) }));
   },
 });
+
+/** 上传课件文件到老师自己的私有文件夹 */
+export async function uploadFile(courseId: string, file: File) {
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) throw new Error("请先登录");
+  const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "bin";
+  const path = `${u.user.id}/${courseId}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage.from("courseware").upload(path, file, file.type ? { contentType: file.type } : {});
+  if (error) throw error;
+  return { storage_path: path, mime_type: file.type || (ext === "html" || ext === "htm" ? "text/html" : null) };
+}
 
 export async function signedUrl(path: string) {
   const { data, error } = await supabase.storage.from("courseware").createSignedUrl(path, 60 * 60);

@@ -1,35 +1,43 @@
 import { useEffect, useMemo, useState } from "react";
-import { judgeOrder, parseOrder, type ERubric } from "@/lib/engine";
-import { signedUrl, type Asset } from "@/lib/courses";
-import { speak } from "@/lib/speech";
+import { parseOrder, typeLabel, type AssetType, type ChoiceResult } from "@/lib/engine";
+import { signedUrl, type AssetFull } from "@/lib/courses";
 
-/** 内置动画：清关流程图 */
+/** 旧版内置动画：清关流程图（新课程使用需求包里的网页动画） */
 export function ClearanceFlow() {
   const steps = ["报关", "查验", "征税", "放行"];
-  const desc = ["向海关申报货物信息并提交单证", "海关核对货物与单证是否一致", "按税则缴纳关税及进口环节税", "海关准予货物放行提离"];
   const [i, setI] = useState(0);
   useEffect(() => { const t = setInterval(() => setI((x) => (x + 1) % 5), 1200); return () => clearInterval(t); }, []);
   return (
-    <div>
-      <div className="grid grid-cols-4">
-        {steps.map((s, k) => (
-          <div key={s} className={`mx-2 rounded-md border-2 p-4 text-center transition-all duration-500 ${k < i ? "border-foreground" : k === i ? "-translate-y-1 border-primary bg-primary/5" : "border-border text-muted-foreground"}`}>
-            <div className="text-xs text-muted-foreground">第 {k + 1} 步</div>
-            <div className={`mt-1 font-display text-2xl font-bold ${k === i ? "text-primary" : ""}`}>{s}</div>
-            <div className="mt-2 text-xs leading-relaxed text-muted-foreground">{desc[k]}</div>
-          </div>
-        ))}
-      </div>
-      <div className="relative mx-2 mt-6 h-1 rounded bg-muted">
-        <div className="absolute inset-y-0 left-0 rounded bg-primary transition-all duration-700" style={{ width: `${Math.min(i, 4) * 25}%` }} />
-      </div>
-      <p className="mt-6 font-display text-lg leading-relaxed">报关 → 查验 → 征税 → 放行。报关只是清关的第一个环节。</p>
+    <div className="grid grid-cols-4">
+      {steps.map((s, k) => (
+        <div key={s} className={`mx-2 rounded-md border-2 p-4 text-center transition-all duration-500 ${k < i ? "border-foreground" : k === i ? "border-primary bg-primary/5" : "border-border text-muted-foreground"}`}>
+          <div className="text-xs text-muted-foreground">第 {k + 1} 步</div>
+          <div className={`mt-1 font-display text-2xl font-bold ${k === i ? "text-primary" : ""}`}>{s}</div>
+        </div>
+      ))}
     </div>
   );
 }
 
-/** 已上传的媒体文件 */
-export function MediaView({ asset }: { asset: Asset }) {
+/** 网页课件（动画/实验）：内置页面直接打开；上传的网页读出内容后在隔离框里运行 */
+function HtmlFrame({ asset, tall }: { asset: AssetFull; tall?: boolean }) {
+  const [doc, setDoc] = useState<string | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    if (asset.page_url || !asset.storage_path) return;
+    let alive = true;
+    setDoc(null); setErr(false);
+    signedUrl(asset.storage_path).then((u) => fetch(u)).then((r) => r.text()).then((t) => alive && setDoc(t)).catch(() => alive && setErr(true));
+    return () => { alive = false; };
+  }, [asset.page_url, asset.storage_path]);
+  const cls = `w-full rounded-md border bg-card ${tall ? "h-[72vh]" : "h-[520px]"}`;
+  if (asset.page_url) return <iframe src={asset.page_url} title={asset.title} sandbox="allow-scripts" className={cls} />;
+  if (err) return <p className="text-destructive">网页读取失败，请在备课页重新上传。</p>;
+  if (doc === null) return <p className="text-muted-foreground">正在载入…</p>;
+  return <iframe srcDoc={doc} title={asset.title} sandbox="allow-scripts" className={cls} />;
+}
+
+function MediaView({ asset, tall }: { asset: AssetFull; tall?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState(false);
   useEffect(() => {
@@ -38,71 +46,138 @@ export function MediaView({ asset }: { asset: Asset }) {
     if (asset.storage_path) signedUrl(asset.storage_path).then((u) => alive && setUrl(u)).catch(() => alive && setErr(true));
     return () => { alive = false; };
   }, [asset.storage_path]);
-  if (err) return <p className="text-destructive">文件读取失败，请到课件库重新上传。</p>;
+  if (err) return <p className="text-destructive">文件读取失败，请在备课页重新上传。</p>;
   if (!url) return <p className="text-muted-foreground">正在载入…</p>;
   const mime = asset.mime_type ?? "";
+  const h = tall ? "max-h-[72vh]" : "max-h-[520px]";
   if (asset.type === "audio" || mime.startsWith("audio")) return <audio src={url} controls autoPlay className="w-full" />;
-  if (mime.startsWith("video")) return <video src={url} controls autoPlay className="max-h-[520px] w-full rounded-md bg-foreground" />;
-  if (mime.startsWith("image")) return <img src={url} alt={asset.title} className="mx-auto max-h-[520px] rounded-md" />;
-  return <iframe src={url} title={asset.title} sandbox="allow-scripts" className="h-[520px] w-full rounded-md border" />;
+  if (mime.startsWith("video")) return <video src={url} controls autoPlay className={`${h} w-full rounded-md bg-foreground`} />;
+  if (mime.startsWith("image")) return <img src={url} alt={asset.title} className={`mx-auto ${h} rounded-md`} />;
+  return <p className="text-muted-foreground">无法直接展示这种文件。</p>;
 }
 
-/** 排序实验：学生按正确顺序点击 */
-export function OrderLab({ asset, rubric, onJudged }: { asset: Asset; rubric: ERubric | undefined; onJudged?: (r: { comment: string; score: number }, student: string[]) => void }) {
+const isHtml = (a: AssetFull) => !!a.page_url || (a.mime_type ?? "").includes("html");
+
+/** 排序实验（没有上传实验网页时使用）：学生按正确顺序点击 */
+function OrderLab({ asset, onResult }: { asset: AssetFull; onResult: (student: string[]) => void }) {
   const correct = useMemo(() => parseOrder(asset.content), [asset.content]);
-  // 固定打乱：轮转 + 交换，保证与正确顺序不同
   const shuffled = useMemo(() => {
     const s = [...correct.slice(1), correct[0]!].filter(Boolean);
     if (s.length > 2) [s[0], s[1]] = [s[1]!, s[0]!];
     return s;
   }, [correct]);
   const [picked, setPicked] = useState<string[]>([]);
-  const res = picked.length === correct.length && rubric ? judgeOrder(picked, correct, rubric) : null;
-
-  if (correct.length < 2) return <p className="text-destructive">这个实验还没有设置正确顺序，请到课件库填写。</p>;
-  if (!rubric) return <p className="text-destructive">本课程缺少“排序实验”评判标准，请到评判标准页补上。</p>;
-
+  if (correct.length < 2) return <p className="text-destructive">这个实验还没有设置正确顺序。</p>;
   const pick = (s: string) => {
     const next = [...picked, s];
     setPicked(next);
-    if (next.length === correct.length) {
-      const r = judgeOrder(next, correct, rubric);
-      speak(r.comment);
-      onJudged?.(r, next);
-    }
+    if (next.length === correct.length) onResult(next);
   };
-
   return (
     <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">请按正确顺序依次点击下面的步骤。</p>
+      <p className="text-muted-foreground">请按正确顺序依次点击下面的步骤。</p>
       <div className="flex flex-wrap gap-3">
         {shuffled.map((s) => {
           const idx = picked.indexOf(s);
           return (
-            <button key={s} disabled={idx >= 0 || !!res} onClick={() => pick(s)}
-              className="relative min-w-28 rounded-md border-2 border-foreground/80 bg-card px-6 py-4 font-display text-xl transition hover:-translate-y-0.5 hover:border-primary disabled:translate-y-0 disabled:border-border disabled:text-muted-foreground">
+            <button key={s} disabled={idx >= 0} onClick={() => pick(s)}
+              className="relative min-w-28 rounded-md border-2 border-foreground/80 bg-card px-6 py-4 font-display text-xl transition hover:border-primary disabled:border-border disabled:text-muted-foreground">
               {idx >= 0 && <span className="absolute -top-2.5 -right-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">{idx + 1}</span>}
               {s}
             </button>
           );
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-y border-dashed py-3 font-display text-lg">
-        <span className="label-caps mr-2">学生的顺序</span>
-        {correct.map((_, i) => (
-          <span key={i} className="flex items-center gap-2">
-            <span className={`min-w-12 border-b-2 px-1 text-center ${picked[i] ? "border-foreground" : "border-border text-muted-foreground"}`}>{picked[i] ?? "　"}</span>
-            {i < correct.length - 1 && <span className="text-muted-foreground">→</span>}
-          </span>
-        ))}
+      <button onClick={() => setPicked([])} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">重新开始</button>
+    </div>
+  );
+}
+
+export type LabResult = { score: number; comment: string; ok: boolean };
+
+/** 课堂展示区：老师控制台和投影窗口共用，保证两边看到的一样 */
+export function Stage({ asset, result, answer, listening, lab, nonce, tall, onLabResult }: {
+  asset: AssetFull | null; result: ChoiceResult | null; answer: string; listening: boolean;
+  lab: LabResult | null; nonce: number; tall?: boolean; onLabResult: (student: string[]) => void;
+}) {
+  if (!asset)
+    return (
+      <div className="flex min-h-[480px] flex-col items-center justify-center text-center">
+        <div className="seal mb-6">助教</div>
+        <p className="font-display text-3xl font-bold">等待老师的指令</p>
+        <p className="mt-3 max-w-sm text-sm text-muted-foreground">说“你好，助教”后说出要展示的内容，或点左侧的教学环节。</p>
       </div>
-      {res && (
-        <div className={`border-l-4 px-4 py-3 ${res.ok ? "border-success bg-success/10" : "border-destructive bg-destructive/10"}`}>
-          <span className={`font-display text-4xl font-bold ${res.ok ? "text-success" : "text-destructive"}`}>{res.score}</span>
-          <p className="mt-1">{res.comment}</p>
+    );
+  return (
+    <div key={`${asset.id}-${nonce}`}>
+      <div className="label-caps mb-2">{typeLabel[asset.type as AssetType] ?? asset.type}</div>
+      <h2 className={`mb-6 font-display font-bold ${tall ? "text-5xl" : "text-3xl"}`}>{asset.title}</h2>
+      {asset.type === "exercise" ? (
+        <ExerciseView ex={asset} result={result} answer={answer} listening={listening} big={tall} />
+      ) : asset.type === "experiment" ? (
+        <div className="space-y-4">
+          {isHtml(asset) ? <HtmlFrame asset={asset} tall={tall} /> : <OrderLab asset={asset} onResult={onLabResult} />}
+          {lab && (
+            <div className={`border-l-4 px-4 py-3 ${lab.ok ? "border-success bg-success/10" : "border-destructive bg-destructive/10"}`}>
+              <span className={`font-display text-4xl font-bold ${lab.ok ? "text-success" : "text-destructive"}`}>{lab.score}</span>
+              <p className="mt-1 text-lg">{lab.comment}</p>
+            </div>
+          )}
+        </div>
+      ) : isHtml(asset) ? (
+        <HtmlFrame asset={asset} tall={tall} />
+      ) : asset.storage_path ? (
+        <MediaView asset={asset} tall={tall} />
+      ) : asset.content === "builtin:clearance-flow" ? (
+        <ClearanceFlow />
+      ) : (
+        <div className="max-w-4xl space-y-6">
+          <p className={`whitespace-pre-wrap font-display leading-[1.9] ${tall ? "text-4xl" : "text-2xl"}`}>{asset.content || "（这个环节还没有内容）"}</p>
+          {asset.type === "concept" && asset.misconceptions && (
+            <p className="border-l-4 border-accent bg-secondary px-4 py-3 text-lg"><span className="label-caps mr-2">常见误解</span>{asset.misconceptions}</p>
+          )}
         </div>
       )}
-      <button onClick={() => setPicked([])} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">重新开始</button>
+    </div>
+  );
+}
+
+function ExerciseView({ ex, result, answer, listening, big }: { ex: AssetFull; result: ChoiceResult | null; answer: string; listening: boolean; big?: boolean | undefined }) {
+  if (ex.questions.length === 0) return <p className="text-muted-foreground">这套练习题还没有题目。</p>;
+  const t = big ? "text-3xl" : "text-xl";
+  return (
+    <div className="space-y-6">
+      {ex.questions.map((q, n) => {
+        const it = result?.items[n];
+        return (
+          <div key={q.id} className="border-b border-dashed pb-5 last:border-0">
+            <div className="flex items-baseline gap-3">
+              <span className={`font-display text-primary ${t}`}>{n + 1}.</span>
+              <p className={`font-display ${t}`}>{q.text}</p>
+              {it && <span className={`ml-auto shrink-0 text-sm ${it.ok ? "text-success" : "text-destructive"}`}>{it.ok ? "✓ 正确" : `✗ 学生选 ${it.pick ?? "未答"}`}</span>}
+            </div>
+            <div className="mt-3 grid gap-2 pl-7 sm:grid-cols-3">
+              {q.options.map((o) => {
+                const letter = o.trim()[0]?.toUpperCase();
+                const isAns = it && letter === q.answer;
+                const isWrongPick = it && !it.ok && letter === it.pick;
+                return <div key={o} className={`rounded-md border px-3 py-2 ${big ? "text-xl" : "text-sm"} ${isAns ? "border-success bg-success/10" : isWrongPick ? "border-destructive bg-destructive/10 line-through" : ""}`}>{o}</div>;
+              })}
+            </div>
+            {it && !it.ok && <p className="mt-2 pl-7 text-sm text-muted-foreground">{it.feedback}</p>}
+          </div>
+        );
+      })}
+      {listening && <p className="text-primary">● 正在听同学作答…</p>}
+      {result && (
+        <div className="flex items-center gap-5 border-t-2 border-foreground pt-4">
+          <span className={`font-display text-6xl font-bold ${result.pass ? "text-success" : "text-destructive"}`}>{result.score}</span>
+          <div>
+            <div className="font-display text-lg">{result.comment}</div>
+            {answer && <div className="text-xs text-muted-foreground">同学的回答：“{answer}”</div>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

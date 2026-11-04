@@ -16,11 +16,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedSessionsRouteImport } from './routes/_authenticated/sessions'
 import { Route as AuthenticatedCoursesIndexRouteImport } from './routes/_authenticated/courses.index'
 import { Route as AuthenticatedCoursesCourseIdRouteImport } from './routes/_authenticated/courses.$courseId'
-import { Route as AuthenticatedCoursesCourseIdIndexRouteImport } from './routes/_authenticated/courses.$courseId.index'
-import { Route as AuthenticatedCoursesCourseIdAssetsRouteImport } from './routes/_authenticated/courses.$courseId.assets'
-import { Route as AuthenticatedCoursesCourseIdExercisesRouteImport } from './routes/_authenticated/courses.$courseId.exercises'
-import { Route as AuthenticatedCoursesCourseIdRubricsRouteImport } from './routes/_authenticated/courses.$courseId.rubrics'
-import { Route as AuthenticatedCoursesCourseIdVocabularyRouteImport } from './routes/_authenticated/courses.$courseId.vocabulary'
+import { Route as AuthenticatedProjectorCourseIdLessonIdRouteImport } from './routes/_authenticated/projector.$courseId.$lessonId'
 import { Route as AuthenticatedTeachCourseIdLessonIdRouteImport } from './routes/_authenticated/teach.$courseId.$lessonId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -59,35 +55,11 @@ const AuthenticatedCoursesCourseIdRoute =
     path: '/courses/$courseId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedCoursesCourseIdIndexRoute =
-  AuthenticatedCoursesCourseIdIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AuthenticatedCoursesCourseIdRoute,
-  } as any)
-const AuthenticatedCoursesCourseIdAssetsRoute =
-  AuthenticatedCoursesCourseIdAssetsRouteImport.update({
-    id: '/assets',
-    path: '/assets',
-    getParentRoute: () => AuthenticatedCoursesCourseIdRoute,
-  } as any)
-const AuthenticatedCoursesCourseIdExercisesRoute =
-  AuthenticatedCoursesCourseIdExercisesRouteImport.update({
-    id: '/exercises',
-    path: '/exercises',
-    getParentRoute: () => AuthenticatedCoursesCourseIdRoute,
-  } as any)
-const AuthenticatedCoursesCourseIdRubricsRoute =
-  AuthenticatedCoursesCourseIdRubricsRouteImport.update({
-    id: '/rubrics',
-    path: '/rubrics',
-    getParentRoute: () => AuthenticatedCoursesCourseIdRoute,
-  } as any)
-const AuthenticatedCoursesCourseIdVocabularyRoute =
-  AuthenticatedCoursesCourseIdVocabularyRouteImport.update({
-    id: '/vocabulary',
-    path: '/vocabulary',
-    getParentRoute: () => AuthenticatedCoursesCourseIdRoute,
+const AuthenticatedProjectorCourseIdLessonIdRoute =
+  AuthenticatedProjectorCourseIdLessonIdRouteImport.update({
+    id: '/projector/$courseId/$lessonId',
+    path: '/projector/$courseId/$lessonId',
+    getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedTeachCourseIdLessonIdRoute =
   AuthenticatedTeachCourseIdLessonIdRouteImport.update({
@@ -101,27 +73,20 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sessions': typeof AuthenticatedSessionsRoute
-  '/courses/$courseId': typeof AuthenticatedCoursesCourseIdRouteWithChildren
+  '/courses/$courseId': typeof AuthenticatedCoursesCourseIdRoute
   '/courses/': typeof AuthenticatedCoursesIndexRoute
-  '/courses/$courseId/assets': typeof AuthenticatedCoursesCourseIdAssetsRoute
-  '/courses/$courseId/exercises': typeof AuthenticatedCoursesCourseIdExercisesRoute
-  '/courses/$courseId/rubrics': typeof AuthenticatedCoursesCourseIdRubricsRoute
-  '/courses/$courseId/vocabulary': typeof AuthenticatedCoursesCourseIdVocabularyRoute
+  '/projector/$courseId/$lessonId': typeof AuthenticatedProjectorCourseIdLessonIdRoute
   '/teach/$courseId/$lessonId': typeof AuthenticatedTeachCourseIdLessonIdRoute
-  '/courses/$courseId/': typeof AuthenticatedCoursesCourseIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sessions': typeof AuthenticatedSessionsRoute
+  '/courses/$courseId': typeof AuthenticatedCoursesCourseIdRoute
   '/courses': typeof AuthenticatedCoursesIndexRoute
-  '/courses/$courseId/assets': typeof AuthenticatedCoursesCourseIdAssetsRoute
-  '/courses/$courseId/exercises': typeof AuthenticatedCoursesCourseIdExercisesRoute
-  '/courses/$courseId/rubrics': typeof AuthenticatedCoursesCourseIdRubricsRoute
-  '/courses/$courseId/vocabulary': typeof AuthenticatedCoursesCourseIdVocabularyRoute
+  '/projector/$courseId/$lessonId': typeof AuthenticatedProjectorCourseIdLessonIdRoute
   '/teach/$courseId/$lessonId': typeof AuthenticatedTeachCourseIdLessonIdRoute
-  '/courses/$courseId': typeof AuthenticatedCoursesCourseIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -130,14 +95,10 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
   '/_authenticated/sessions': typeof AuthenticatedSessionsRoute
-  '/_authenticated/courses/$courseId': typeof AuthenticatedCoursesCourseIdRouteWithChildren
+  '/_authenticated/courses/$courseId': typeof AuthenticatedCoursesCourseIdRoute
   '/_authenticated/courses/': typeof AuthenticatedCoursesIndexRoute
-  '/_authenticated/courses/$courseId/assets': typeof AuthenticatedCoursesCourseIdAssetsRoute
-  '/_authenticated/courses/$courseId/exercises': typeof AuthenticatedCoursesCourseIdExercisesRoute
-  '/_authenticated/courses/$courseId/rubrics': typeof AuthenticatedCoursesCourseIdRubricsRoute
-  '/_authenticated/courses/$courseId/vocabulary': typeof AuthenticatedCoursesCourseIdVocabularyRoute
+  '/_authenticated/projector/$courseId/$lessonId': typeof AuthenticatedProjectorCourseIdLessonIdRoute
   '/_authenticated/teach/$courseId/$lessonId': typeof AuthenticatedTeachCourseIdLessonIdRoute
-  '/_authenticated/courses/$courseId/': typeof AuthenticatedCoursesCourseIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -148,25 +109,18 @@ export interface FileRouteTypes {
     | '/sessions'
     | '/courses/$courseId'
     | '/courses/'
-    | '/courses/$courseId/assets'
-    | '/courses/$courseId/exercises'
-    | '/courses/$courseId/rubrics'
-    | '/courses/$courseId/vocabulary'
+    | '/projector/$courseId/$lessonId'
     | '/teach/$courseId/$lessonId'
-    | '/courses/$courseId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
     | '/reset-password'
     | '/sessions'
-    | '/courses'
-    | '/courses/$courseId/assets'
-    | '/courses/$courseId/exercises'
-    | '/courses/$courseId/rubrics'
-    | '/courses/$courseId/vocabulary'
-    | '/teach/$courseId/$lessonId'
     | '/courses/$courseId'
+    | '/courses'
+    | '/projector/$courseId/$lessonId'
+    | '/teach/$courseId/$lessonId'
   id:
     | '__root__'
     | '/'
@@ -176,12 +130,8 @@ export interface FileRouteTypes {
     | '/_authenticated/sessions'
     | '/_authenticated/courses/$courseId'
     | '/_authenticated/courses/'
-    | '/_authenticated/courses/$courseId/assets'
-    | '/_authenticated/courses/$courseId/exercises'
-    | '/_authenticated/courses/$courseId/rubrics'
-    | '/_authenticated/courses/$courseId/vocabulary'
+    | '/_authenticated/projector/$courseId/$lessonId'
     | '/_authenticated/teach/$courseId/$lessonId'
-    | '/_authenticated/courses/$courseId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -242,40 +192,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCoursesCourseIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/courses/$courseId/': {
-      id: '/_authenticated/courses/$courseId/'
-      path: '/'
-      fullPath: '/courses/$courseId/'
-      preLoaderRoute: typeof AuthenticatedCoursesCourseIdIndexRouteImport
-      parentRoute: typeof AuthenticatedCoursesCourseIdRoute
-    }
-    '/_authenticated/courses/$courseId/assets': {
-      id: '/_authenticated/courses/$courseId/assets'
-      path: '/assets'
-      fullPath: '/courses/$courseId/assets'
-      preLoaderRoute: typeof AuthenticatedCoursesCourseIdAssetsRouteImport
-      parentRoute: typeof AuthenticatedCoursesCourseIdRoute
-    }
-    '/_authenticated/courses/$courseId/exercises': {
-      id: '/_authenticated/courses/$courseId/exercises'
-      path: '/exercises'
-      fullPath: '/courses/$courseId/exercises'
-      preLoaderRoute: typeof AuthenticatedCoursesCourseIdExercisesRouteImport
-      parentRoute: typeof AuthenticatedCoursesCourseIdRoute
-    }
-    '/_authenticated/courses/$courseId/rubrics': {
-      id: '/_authenticated/courses/$courseId/rubrics'
-      path: '/rubrics'
-      fullPath: '/courses/$courseId/rubrics'
-      preLoaderRoute: typeof AuthenticatedCoursesCourseIdRubricsRouteImport
-      parentRoute: typeof AuthenticatedCoursesCourseIdRoute
-    }
-    '/_authenticated/courses/$courseId/vocabulary': {
-      id: '/_authenticated/courses/$courseId/vocabulary'
-      path: '/vocabulary'
-      fullPath: '/courses/$courseId/vocabulary'
-      preLoaderRoute: typeof AuthenticatedCoursesCourseIdVocabularyRouteImport
-      parentRoute: typeof AuthenticatedCoursesCourseIdRoute
+    '/_authenticated/projector/$courseId/$lessonId': {
+      id: '/_authenticated/projector/$courseId/$lessonId'
+      path: '/projector/$courseId/$lessonId'
+      fullPath: '/projector/$courseId/$lessonId'
+      preLoaderRoute: typeof AuthenticatedProjectorCourseIdLessonIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/teach/$courseId/$lessonId': {
       id: '/_authenticated/teach/$courseId/$lessonId'
@@ -287,45 +209,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AuthenticatedCoursesCourseIdRouteChildren {
-  AuthenticatedCoursesCourseIdAssetsRoute: typeof AuthenticatedCoursesCourseIdAssetsRoute
-  AuthenticatedCoursesCourseIdExercisesRoute: typeof AuthenticatedCoursesCourseIdExercisesRoute
-  AuthenticatedCoursesCourseIdRubricsRoute: typeof AuthenticatedCoursesCourseIdRubricsRoute
-  AuthenticatedCoursesCourseIdVocabularyRoute: typeof AuthenticatedCoursesCourseIdVocabularyRoute
-  AuthenticatedCoursesCourseIdIndexRoute: typeof AuthenticatedCoursesCourseIdIndexRoute
-}
-
-const AuthenticatedCoursesCourseIdRouteChildren: AuthenticatedCoursesCourseIdRouteChildren =
-  {
-    AuthenticatedCoursesCourseIdAssetsRoute:
-      AuthenticatedCoursesCourseIdAssetsRoute,
-    AuthenticatedCoursesCourseIdExercisesRoute:
-      AuthenticatedCoursesCourseIdExercisesRoute,
-    AuthenticatedCoursesCourseIdRubricsRoute:
-      AuthenticatedCoursesCourseIdRubricsRoute,
-    AuthenticatedCoursesCourseIdVocabularyRoute:
-      AuthenticatedCoursesCourseIdVocabularyRoute,
-    AuthenticatedCoursesCourseIdIndexRoute:
-      AuthenticatedCoursesCourseIdIndexRoute,
-  }
-
-const AuthenticatedCoursesCourseIdRouteWithChildren =
-  AuthenticatedCoursesCourseIdRoute._addFileChildren(
-    AuthenticatedCoursesCourseIdRouteChildren,
-  )
-
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSessionsRoute: typeof AuthenticatedSessionsRoute
-  AuthenticatedCoursesCourseIdRoute: typeof AuthenticatedCoursesCourseIdRouteWithChildren
+  AuthenticatedCoursesCourseIdRoute: typeof AuthenticatedCoursesCourseIdRoute
   AuthenticatedCoursesIndexRoute: typeof AuthenticatedCoursesIndexRoute
+  AuthenticatedProjectorCourseIdLessonIdRoute: typeof AuthenticatedProjectorCourseIdLessonIdRoute
   AuthenticatedTeachCourseIdLessonIdRoute: typeof AuthenticatedTeachCourseIdLessonIdRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSessionsRoute: AuthenticatedSessionsRoute,
-  AuthenticatedCoursesCourseIdRoute:
-    AuthenticatedCoursesCourseIdRouteWithChildren,
+  AuthenticatedCoursesCourseIdRoute: AuthenticatedCoursesCourseIdRoute,
   AuthenticatedCoursesIndexRoute: AuthenticatedCoursesIndexRoute,
+  AuthenticatedProjectorCourseIdLessonIdRoute:
+    AuthenticatedProjectorCourseIdLessonIdRoute,
   AuthenticatedTeachCourseIdLessonIdRoute:
     AuthenticatedTeachCourseIdLessonIdRoute,
 }
