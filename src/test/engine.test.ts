@@ -103,7 +103,7 @@ describe("补救与自检", () => {
 
 describe("系统口令兜底", () => {
   it("课程词表里没写“作答结束”时也能结束作答", () => {
-    const old = [{ phrase: "评判", intent: "JUDGE", keywords: ["评判"] }];
+    const old = [{ phrase: "作答", intent: "START_ANSWER", keywords: ["作答", "回答"] }, { phrase: "评判", intent: "JUDGE", keywords: ["评判"] }];
     const m = matchIntent("作答结束", old, assets);
     expect(m.intent).toBe("JUDGE");
     expect(routeInput("听作答", m, true)).toBe("command");

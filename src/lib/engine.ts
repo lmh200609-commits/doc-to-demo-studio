@@ -89,11 +89,15 @@ export function matchIntent<A extends EAsset>(text: string, vocab: EVocab[], ass
   // 2. 课件自己的触发短语（老师新配的口令立即生效）
   const trig = bestPhrase(t, assets, (a) => a.triggers);
   // 3. 控制口令（较长的匹配优先，避免“回答”抢走更具体的课件口令）
+  let ctl: { intent: Intent; k: string } | undefined;
   for (const v of vocab) {
     if (!CONTROL.includes(v.intent as Intent) || v.intent === "WAKE" || v.intent === "STOP") continue;
-    const k = hasKw(t, v);
-    if (k && (!trig || normalize(k).length >= trig.len)) return { intent: v.intent as Intent, matched: k, woke };
+    for (const k of v.keywords) {
+      const n = normalize(k);
+      if (n && t.includes(n) && (!ctl || n.length > normalize(ctl.k).length)) ctl = { intent: v.intent as Intent, k };
+    }
   }
+  if (ctl && (!trig || normalize(ctl.k).length >= trig.len)) return { intent: ctl.intent, matched: ctl.k, woke };
   if (trig) return { intent: intentForType(trig.item.type), asset: trig.item, matched: trig.phrase, woke };
   // 4. 意图关键词 + 别名/标题匹配，没点名时按当前课次就近选
   for (const v of vocab) {
