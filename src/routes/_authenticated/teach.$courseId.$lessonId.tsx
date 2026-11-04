@@ -93,9 +93,15 @@ function Console() {
       })();
     return sessionId.current!;
   };
-  const persist = async (who: Who, kind: string, text: string) => {
-    const sid = await ensureSession();
-    if (sid) await supabase.from("session_events").insert({ session_id: sid, who, kind, text });
+  // 按发生顺序依次写入，保证课后记录的先后顺序正确
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const persist = (who: Who, kind: string, text: string) => {
+    const at = new Date().toISOString();
+    queue.current = queue.current.then(async () => {
+      const sid = await ensureSession();
+      if (sid) await supabase.from("session_events").insert({ session_id: sid, who, kind, text, created_at: at });
+    });
+    return queue.current;
   };
   const log = (who: Who, text: string, kind = "info") => {
     setLogs((l) => [{ t: new Date().toLocaleTimeString("zh-CN", { hour12: false }), who, text }, ...l].slice(0, 120));
@@ -188,7 +194,6 @@ function Console() {
     const awake = Date.now() < awakeUntil.current;
     const effective: ClassState = state === "听作答" || state === "待确认" ? state : awake ? "听指令" : "待机";
     const route = routeInput(effective, m, viaVoice);
-    console.log("DBG", text, JSON.stringify({ i: m.intent, k: m.matched, a: m.asset?.title }), effective, route);
     if (route === "ignore") { log("教师", `（未唤醒，忽略）${text}`); setBubble("先说“你好，助教”唤醒我"); return; }
     if (route === "answer") {
       log("学生", text, "answer");
@@ -277,7 +282,7 @@ function Console() {
     recRef.current?.stop();
     const sid = await ensureSession();
     if (sid) {
-      await supabase.from("session_events").insert({ session_id: sid, who: "系统", kind: "end", text: "下课" });
+      await persist("系统", "end", "下课");
       await supabase.from("class_sessions").update({ ended_at: new Date().toISOString() }).eq("id", sid);
     }
     await qc.invalidateQueries({ queryKey: ["sessions"] });
