@@ -1,0 +1,2 @@
+alter table public.vocabulary drop constraint vocabulary_intent_check;
+alter table public.vocabulary add constraint vocabulary_intent_check check (intent = any (array['WAKE','STOP','CONFIRM','NEXT','PREV','REPEAT','OPEN_EXPERIMENT','SHOW_EXERCISE','START_ANSWER','JUDGE','PLAY_ASSET']));
