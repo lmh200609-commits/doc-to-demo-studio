@@ -7,6 +7,7 @@ import { courseQuery, splitList, uploadFile, type AssetFull, type CourseBundle, 
 import { intentLabel, isMissing, matchIntent, preflight, typeLabel, type AssetType, type Intent } from "@/lib/engine";
 import { DEFAULT_RUBRICS, DEFAULT_VOCAB } from "@/lib/defaults";
 import { applyPack, exportPack, parsePack } from "@/lib/package";
+import { Assistant } from "@/components/assistant";
 
 export const Route = createFileRoute("/_authenticated/courses/$courseId")({
   head: () => ({
@@ -69,6 +70,7 @@ function PrepPage() {
         {drawer && lesson && <Library course={course} lesson={lesson} refresh={refresh} onClose={() => setDrawer(false)} />}
       </div>
 
+      <Assistant course={course} lessonId={lesson?.id} refresh={refresh} />
       {dialog === "settings" && <Settings course={course} refresh={refresh} onClose={() => setDialog(null)} />}
       {dialog === "import" && <ImportDialog course={course} refresh={refresh} onClose={() => setDialog(null)} onDone={(id) => { setDialog(null); if (id) select(id); }} />}
     </div>

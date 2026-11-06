@@ -20,3 +20,5 @@
 - Courseware shipped with the platform (sample animation, A9 lab) lives in `public/courseware/` and is referenced via `assets.page_url`; teacher uploads use private storage instead.
 - System control phrases (stop, confirm, next, judge…) have built-in fallbacks in the engine so a course's vocabulary can never disable them.
 - Class events are written to `session_events` through a sequential queue with client timestamps so the review timeline keeps real order.
+- The teaching assistant agent calls DeepSeek only from server functions (`src/lib/assistant.functions.ts`, key `DEEPSEEK_API_KEY`); the model returns proposed ops that `src/lib/assistant-ops.ts` validates, the teacher confirms, and the browser applies under RLS with undo records in `assistant_actions` — so AI never writes to a course unreviewed and every change can be reverted.
+- In class, keyword matching runs first and the AI is consulted only when it misses; questions with no options are graded by the AI against the stored reference answer.

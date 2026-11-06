@@ -9,6 +9,8 @@ import {
   typeLabel, type AssetType, type ChoiceResult, type ClassState,
 } from "@/lib/engine";
 import { setTTS, speak } from "@/lib/speech";
+import { useServerFn } from "@tanstack/react-start";
+import { gradeOpen, understandCommand } from "@/lib/assistant.functions";
 import { ASSISTANT_REPLY } from "@/lib/defaults";
 
 export const Route = createFileRoute("/_authenticated/teach/$courseId/$lessonId")({
@@ -39,6 +41,8 @@ function Console() {
   const { data: course } = useSuspenseQuery(courseQuery(courseId));
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const understand = useServerFn(understandCommand);
+  const gradeOpenFn = useServerFn(gradeOpen);
   const unit = course.units.find((u) => u.lessons.some((l) => l.id === lessonId));
   const lesson = unit?.lessons.find((l) => l.id === lessonId);
   const assets = course.assets;
@@ -165,6 +169,23 @@ function Console() {
   const judge = (text: string, ex: AssetFull) => {
     if (!choiceRubric) return say("缺少选择题评分标准，请在课程设置里恢复默认");
     setAnswer(text); setState("评判");
+    // 简答题（没有选项）交给助教按参考答案评判
+    if (ex.questions.length && ex.questions.every((q) => q.options.length === 0)) {
+      say("助教正在评判…");
+      gradeOpenFn({ data: { questions: ex.questions.map((q) => ({ text: q.text, reference: q.answer, concept_code: q.concept_code })), answer: text, pass: choiceRubric.pass_threshold, concepts: concepts.map((c) => ({ code: c.code, content: c.content })) } })
+        .then((g) => {
+          const items = ex.questions.map((q, i) => { const s = g.items[i]!.score; return { q, pick: null, ok: s >= choiceRubric.pass_threshold, score: s, feedback: g.items[i]!.feedback }; });
+          const score = Math.round(items.reduce((s, x) => s + x.score, 0) / items.length);
+          const weakConcepts = [...new Set(items.filter((x) => !x.ok && x.q.concept_code).map((x) => x.q.concept_code!))];
+          const r: ChoiceResult = { items, score, pass: score >= choiceRubric.pass_threshold, dimensions: [], weakConcepts, comment: g.comment || `平均 ${score} 分` };
+          setResult(r); setState("展示中");
+          say(`${r.comment}，得分 ${r.score}。`);
+          log("系统", `评判「${ex.title}」：${r.score} 分（${r.comment}）`, "judge");
+          recordAnswer("choice", ex.title, text, r.score, r.comment);
+        })
+        .catch((e) => { setState("展示中"); say("助教评判失败：" + (e as Error).message); });
+      return;
+    }
     const r = judgeChoices(text, ex.questions, concepts, choiceRubric);
     setResult(r); setState("展示中");
     say(`${r.comment}，得分 ${r.score}。`);
@@ -230,7 +251,18 @@ function Console() {
       case "UNKNOWN": {
         const c = suggest(text, assets);
         setCandidates(c);
-        return say(c.length ? "没有完全听懂，您是要打开下面哪一个？" : "没听懂，请换种说法");
+        setBubble("让我想一想…");
+        // 关键词没命中时交给助教理解；失败就保留候选列表，课堂不中断
+        understand({ data: { text, assets: assets.map((a) => ({ code: a.code, title: a.title, type: a.type })), current: shown?.code ?? null } })
+          .then((r) => {
+            const a = r.code ? assets.find((x) => x.code === r.code) : undefined;
+            if (r.intent === "PLAY_ASSET" && a) { setCandidates([]); log("系统", `助教理解为：打开「${a.title}」`); return show(a); }
+            const map: Record<string, string> = { NEXT: "下一个", PREV: "上一个", REPEAT: "再放一遍", STOP: "停一下", START_ANSWER: "开始作答", JUDGE: "作答结束" };
+            if (map[r.intent]) { setCandidates([]); return handleRef.current(map[r.intent]!, false); }
+            say(c.length ? "没有完全听懂，您是要打开下面哪一个？" : r.reply || "没听懂，请换种说法");
+          })
+          .catch(() => say(c.length ? "没有完全听懂，您是要打开下面哪一个？" : "没听懂，请换种说法"));
+        return;
       }
       default:
         if (m.asset) return show(m.asset);

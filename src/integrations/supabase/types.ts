@@ -123,6 +123,50 @@ export type Database = {
           },
         ]
       }
+      assistant_actions: {
+        Row: {
+          course_id: string
+          created_at: string
+          id: string
+          instruction: string
+          ops: Json
+          owner_id: string
+          reply: string
+          status: string
+          undo: Json
+        }
+        Insert: {
+          course_id: string
+          created_at?: string
+          id?: string
+          instruction?: string
+          ops?: Json
+          owner_id?: string
+          reply?: string
+          status?: string
+          undo?: Json
+        }
+        Update: {
+          course_id?: string
+          created_at?: string
+          id?: string
+          instruction?: string
+          ops?: Json
+          owner_id?: string
+          reply?: string
+          status?: string
+          undo?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assistant_actions_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       class_sessions: {
         Row: {
           course_name: string
