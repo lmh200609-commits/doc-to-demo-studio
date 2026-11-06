@@ -121,7 +121,7 @@ function RootComponent() {
               <>
                 <Link to="/courses" className={linkCls} activeProps={activeCls}>我的课程</Link>
                 <Link to="/sessions" className={linkCls} activeProps={activeCls}>课堂记录</Link>
-                <span className="hidden text-xs text-muted-foreground md:inline">{user.email}</span>
+                <span className="hidden text-xs text-muted-foreground md:inline">{(user.user_metadata?.["username"] as string | undefined) ?? user.email}</span>
                 <button onClick={signOut} className="rounded-md border px-3 py-1.5 text-xs hover:bg-secondary">退出</button>
               </>
             ) : (

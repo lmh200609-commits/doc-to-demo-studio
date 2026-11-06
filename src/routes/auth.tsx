@@ -18,6 +18,10 @@ export const Route = createFileRoute("/auth")({
 
 type Mode = "login" | "signup" | "forgot";
 
+/** 用户名转成内部登录地址（不会发邮件）；中文用户名也可用 */
+const toEmail = (name: string) =>
+  "u" + Array.from(new TextEncoder().encode(name.trim().toLowerCase())).map((b) => b.toString(16).padStart(2, "0")).join("") + "@teacher.doc-to-demo-studio.lovable.app";
+
 function AuthPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>("login");
@@ -35,14 +39,14 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email: toEmail(email), password });
         if (error) throw error;
         navigate({ to: "/courses" });
       } else if (mode === "signup") {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + "/courses" } });
+        const { data, error } = await supabase.auth.signUp({ email: toEmail(email), password, options: { data: { username: email.trim() } } });
         if (error) throw error;
         if (data.session) navigate({ to: "/courses" });
-        else setSent("注册成功！请到邮箱点击确认链接，确认后即可登录。");
+        else setSent("注册成功，请登录。");
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/reset-password" });
         if (error) throw error;
@@ -50,7 +54,7 @@ function AuthPage() {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      toast.error(msg.includes("Invalid login") ? "邮箱或密码不正确" : msg.includes("already") ? "这个邮箱已经注册过了" : msg);
+      toast.error(msg.includes("Invalid login") ? "用户名或密码不正确" : msg.includes("already") ? "这个用户名已经有人用了" : msg);
     } finally {
       setBusy(false);
     }
@@ -80,12 +84,12 @@ function AuthPage() {
         ) : (
           <>
             <form onSubmit={submit} className="mt-5 space-y-3">
-              <label className="block text-sm">邮箱
-                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2 outline-none focus:border-primary" />
+              <label className="block text-sm">用户名
+                <input type="text" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2 outline-none focus:border-primary" />
               </label>
               {mode !== "forgot" && (
                 <label className="block text-sm">密码
-                  <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2 outline-none focus:border-primary" />
+                  <input type="password" required minLength={6} placeholder="至少 6 位" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2 outline-none focus:border-primary" />
                 </label>
               )}
               <button disabled={busy} className="w-full rounded-md bg-primary py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-60">
@@ -102,7 +106,6 @@ function AuthPage() {
               {mode === "login" ? (
                 <>
                   <button onClick={() => setMode("signup")} className="hover:text-foreground">没有账号？注册</button>
-                  <button onClick={() => setMode("forgot")} className="hover:text-foreground">忘记密码</button>
                 </>
               ) : (
                 <button onClick={() => setMode("login")} className="hover:text-foreground">已有账号？登录</button>
