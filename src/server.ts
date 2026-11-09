@@ -44,8 +44,33 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+/** 线上（Cloudflare）把浏览器的语音连接转接到豆包 */
+async function voiceProxy(request: Request, env: unknown): Promise<Response> {
+  const { DOUBAO_WSS, verifyTeacher } = await import("./lib/voice-proxy");
+  const vars = { ...(process.env as Record<string, string | undefined>), ...((env ?? {}) as Record<string, string | undefined>) };
+  const token = new URL(request.url).searchParams.get("token");
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("需要 WebSocket", { status: 426 });
+  if (!(await verifyTeacher(token, vars))) return new Response("请先登录", { status: 401 });
+  const key = vars["DOUBAO_API_KEY"];
+  if (!key) return new Response("还没有配置豆包密钥", { status: 500 });
+  const up = await fetch(DOUBAO_WSS.replace("wss://", "https://"), { headers: { Upgrade: "websocket", "X-Api-Key": key } });
+  const upstream = (up as unknown as { webSocket?: any }).webSocket;
+  if (!upstream) return new Response("连接豆包失败", { status: 502 });
+  upstream.accept();
+  const Pair = (globalThis as any).WebSocketPair;
+  const [client, server] = Object.values(new Pair()) as any[];
+  server.accept();
+  server.addEventListener("message", (e: MessageEvent) => { try { upstream.send(e.data); } catch { /* closed */ } });
+  upstream.addEventListener("message", (e: MessageEvent) => { try { server.send(e.data); } catch { /* closed */ } });
+  const close = () => { try { server.close(); } catch { /* */ } try { upstream.close(); } catch { /* */ } };
+  server.addEventListener("close", close); upstream.addEventListener("close", close);
+  server.addEventListener("error", close); upstream.addEventListener("error", close);
+  return new Response(null, { status: 101, webSocket: client } as ResponseInit);
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    if (new URL(request.url).pathname === "/api/voice" && (globalThis as any).WebSocketPair) return voiceProxy(request, env);
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

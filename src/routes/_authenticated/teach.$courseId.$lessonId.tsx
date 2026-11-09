@@ -12,6 +12,7 @@ import { setTTS, speak } from "@/lib/speech";
 import { useServerFn } from "@tanstack/react-start";
 import { gradeOpen, understandCommand } from "@/lib/assistant.functions";
 import { ASSISTANT_REPLY } from "@/lib/defaults";
+import { useVoice, useVoiceAgent } from "@/components/voice-bot";
 
 export const Route = createFileRoute("/_authenticated/teach/$courseId/$lessonId")({
   head: () => ({
@@ -79,6 +80,8 @@ function Console() {
   const sessionId = useRef<Promise<string | null> | null>(null);
   const chan = useRef<BroadcastChannel | null>(null);
   const handleRef = useRef<(t: string, voice: boolean) => void>(() => {});
+  const beginRef = useRef<() => Promise<void>>(async () => {});
+  const endRef = useRef<(skip?: boolean) => Promise<void>>(async () => {});
   const labRef = useRef<(s: string[], ok?: boolean) => void>(() => {});
 
   useEffect(() => setTTS(tts), [tts]);
@@ -111,7 +114,14 @@ function Console() {
     setLogs((l) => [{ t: new Date().toLocaleTimeString("zh-CN", { hour12: false }), who, text }, ...l].slice(0, 120));
     if (started) persist(who, kind, text);
   };
-  const say = (text: string) => { setBubble(text); log("助教", text, "reply"); speak(text); };
+  const voice = useVoice();
+  const heard = useRef<string[] | null>(null); // 语音通话调用时收集屏幕上的回应，交给助教说出来
+  const say = (text: string) => {
+    setBubble(text); log("助教", text, "reply");
+    if (heard.current) heard.current.push(text);
+    else if (voice.live) voice.announce(text); // 异步结果（如 AI 评判）由通话里的助教直接播报
+    else speak(text);
+  };
   const recordAnswer = async (kind: "choice" | "order", asset_title: string, student_text: string, score: number, comment: string) => {
     const sid = await ensureSession();
     if (sid) await supabase.from("answers").insert({ session_id: sid, kind, asset_title, student_text, score, comment });
@@ -271,6 +281,48 @@ function Console() {
   };
   handleRef.current = handle;
 
+  // ===== 语音通话：助教直接操作课堂 =====
+  const collect = async (fn: () => unknown) => {
+    heard.current = [];
+    try {
+      await fn();
+      // 关键词没命中时会交给 AI 理解，最多等几秒拿到结果
+      for (let i = 0; i < 40 && !heard.current.length; i++) await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 200));
+      return heard.current.join("；") || "已执行";
+    }
+    finally { heard.current = null; }
+  };
+  useVoiceAgent({
+    screen: () => JSON.stringify({
+      page: "上课", lesson: lesson?.name, started, state,
+      showing: shown ? { code: shown.code, title: shown.title, type: shown.type } : null,
+      flow: flow.map((a, i) => `${i + 1}. ${a.title}（${a.type}，口令：${a.triggers.join("/")}）`),
+      waiting_confirm: pending?.title ?? null,
+      collected_answer: answer || null,
+      last_result: result ? { score: result.score, pass: result.pass, comment: result.comment } : null,
+      lab: lab ?? null,
+      preflight_issues: issues.length,
+    }),
+    tools: {
+      start_class: async () => { if (started) return "已经在上课了"; await beginRef.current(); return `开始上课：${lesson?.name}。可以说“打开第一个环节”`; },
+      class_command: (a) => {
+        const c = String(a["command"] ?? "").trim();
+        if (!started) return JSON.stringify({ ok: false, error: "还没开始上课，先调用 start_class" });
+        if (/下课/.test(c)) { void endRef.current(true); return "已下课，正在打开本节课的课堂记录"; }
+        if (/投影|大屏|第二屏/.test(c)) { openProjector(); return "已尝试打开投影窗口；如被浏览器拦截，请老师点一下“打开投影”按钮"; }
+        awakeUntil.current = Date.now() + AWAKE_MS;
+        return collect(() => handleRef.current(c, false));
+      },
+      student_answer: (a) => {
+        const t = String(a["text"] ?? "").trim();
+        if (state !== "听作答") { setState("听作答"); setResult(null); }
+        setAnswer(t); log("学生", t, "answer");
+        return `已记下作答：${t}。老师说“评判一下”出结果`;
+      },
+    },
+  });
+
   const toggleMic = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { say("当前浏览器不支持语音识别，请用打字输入（推荐使用 Chrome）"); return; }
@@ -309,8 +361,8 @@ function Console() {
     persist("系统", "start", `开始上课：${lesson.name}`);
     setLogs([{ t: new Date().toLocaleTimeString("zh-CN", { hour12: false }), who: "系统", text: "开始上课" }]);
   };
-  const end = async () => {
-    if (!confirm("确定下课吗？本节课的记录会保存下来。")) return;
+  const end = async (skipAsk = false) => {
+    if (!skipAsk && !confirm("确定下课吗？本节课的记录会保存下来。")) return;
     recRef.current?.stop();
     const sid = await ensureSession();
     if (sid) {
@@ -320,6 +372,7 @@ function Console() {
     await qc.invalidateQueries({ queryKey: ["sessions"] });
     navigate({ to: "/sessions", search: sid ? { id: sid } : {} });
   };
+  beginRef.current = begin; endRef.current = end;
   const openProjector = () => window.open(`/projector/${courseId}/${lessonId}`, `projector-${lessonId}`, "popup,width=1280,height=800");
 
   if (!started)
@@ -337,7 +390,7 @@ function Console() {
         </div>
         <span className="rounded-full border border-primary px-3 py-1 text-sm text-primary">● {state}</span>
         <button onClick={openProjector} className="rounded-md border px-3 py-1.5 text-sm hover:bg-secondary">打开投影窗口</button>
-        <button onClick={end} className="rounded-md bg-foreground px-3 py-1.5 text-sm text-background">下课</button>
+        <button onClick={() => end()} className="rounded-md bg-foreground px-3 py-1.5 text-sm text-background">下课</button>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[220px_1fr_340px]">

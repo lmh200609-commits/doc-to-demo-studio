@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { CourseBundle } from "@/lib/courses";
 import { planEdits } from "@/lib/assistant.functions";
 import { applyOps, courseContext, describeOp, undoOps, validateOps, type Op, type Undo } from "@/lib/assistant-ops";
+import { useVoiceAgent } from "@/components/voice-bot";
 
 type Turn = { who: "老师" | "助教"; text: string };
 const YES = /^(好|好的|可以|确定|确认|行|没问题|执行|就这样)[。！!,.，]?$/;
@@ -73,6 +74,37 @@ export function Assistant({ course, lessonId, refresh }: { course: CourseBundle;
     } catch (e) { add("助教", (e as Error).message); }
     setBusy(false);
   };
+
+  // ===== 语音通话里的助教直接调用这些能力 =====
+  const pendingRef = useRef(pending); pendingRef.current = pending;
+  useVoiceAgent({
+    screen: () => JSON.stringify(courseContext(course, lessonId)),
+    tools: {
+      edit_course: async (a) => {
+        const t = String(a["instruction"] ?? "").trim();
+        if (!t) return "没有收到修改要求";
+        setOpen(true); add("老师", `（语音）${t}`); setBusy(true);
+        try {
+          const history = turns.slice(-6).map((x) => ({ role: x.who === "老师" ? ("user" as const) : ("assistant" as const), content: x.text }));
+          const r = await plan({ data: { instruction: t, context: courseContext(course, lessonId), history } });
+          const { ops, dropped } = validateOps(r.ops, course);
+          add("助教", r.reply || (ops.length ? "我准备这样改：" : "没找到要改的地方"));
+          if (!ops.length) { setPending(null); return JSON.stringify({ ok: false, reply: r.reply, note: "没有生成改动，请向老师追问细节", dropped }); }
+          setPending({ instruction: t, reply: r.reply, ops, keep: ops.map(() => true) });
+          return JSON.stringify({ ok: true, waiting_confirm: true, changes: ops.map((o) => describeOp(o, course)), skipped: dropped.length, hint: "向老师简要复述改动并问是否执行" });
+        } finally { setBusy(false); }
+      },
+      confirm_changes: async () => {
+        const p = pendingRef.current;
+        if (!p) return JSON.stringify({ ok: false, error: "现在没有待确认的改动" });
+        const n = p.keep.filter(Boolean).length;
+        await confirm(p);
+        return JSON.stringify({ ok: true, applied: n, note: "已写入课程，屏幕已刷新；老师可以说撤销" });
+      },
+      cancel_changes: () => { setPending(null); add("助教", "好的，已取消。"); return "已取消这次改动"; },
+      undo_last: async () => { await undoLast(); return "已执行撤销，看助教面板里的结果"; },
+    },
+  });
 
   const holdStart = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
