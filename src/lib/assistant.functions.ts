@@ -26,6 +26,7 @@ const EDIT_PROMPT = `你是“小助教”，帮中国职业院校老师用一�
 可用改动（字段必须用课程 JSON 里真实存在的 id / code）：
 - {"op":"add_lesson","unit_id","name"}
 - {"op":"add_step","lesson_id","type":"script|concept|animation|video|audio|image|exercise|experiment","title","content?","triggers?":[口令],"at?":位置(1起)}
+- {"op":"add_exercise","lesson_id","title","triggers?":[口令],"at?":位置,"questions":[{"text":"题干","options":["A. …","B. …","C. …"],"answer":"A"}]}（新建一组练习并一次带上题目；简答题 options 为 []，answer 写参考答案）
 - {"op":"update_asset","code","title?","content?","triggers?":[完整新口令列表],"aliases?":[完整列表],"misconceptions?","require_confirm?":bool,"related_codes?":[补救课件code]}
 - {"op":"remove_step","step_id"}  {"op":"move_step","step_id","to":位置(1起)}
 - {"op":"set_question","exercise_code","index":题号(1起；大于现有题数即新增),"text?","options?":["A. …","B. …"],"answer?":"A","concept_code?"}
@@ -33,7 +34,7 @@ const EDIT_PROMPT = `你是“小助教”，帮中国职业院校老师用一�
 - {"op":"remove_question","exercise_code","index"}
 - {"op":"update_rubric","applies_to":"choice|experiment-order","score_correct?","score_wrong?","pass_threshold?","feedback_correct?","feedback_wrong?"}
 - {"op":"add_command","intent":"WAKE|STOP|CONFIRM|NEXT|PREV|REPEAT|START_ANSWER|JUDGE","phrase","keywords":[说法]}
-规则：加口令时 triggers 要包含原有口令再追加；“这节课/这里”指 current_lesson_id；新增练习题组后用 set_question 加题需要 code，此时先只建题组并在 content 里写题目草稿；只是提问就 ops 为空数组；不确定时在 reply 里反问，不要乱改。老师给讲义时，按讲解→概念→动画→练习的顺序生成环节和练习题。`;
+规则：加口令时 triggers 要包含原有口令再追加；“这节课/这里”指 current_lesson_id；新建练习一律用 add_exercise 带上题目；只是提问就 ops 为空数组；不确定时在 reply 里反问，不要乱改。老师给讲义/大纲排课时：通读全文，提炼 3-6 个核心知识点，按“讲解(script, content 写成老师可直接照读的讲稿 150-300 字)→概念(concept, content 写定义+要点)→练习(add_exercise, 3-5 道选择题紧扣讲义, 至少一道简答)”生成完整环节，每个环节给 2-3 个自然口令；如老师要求新课次而当前课次已有内容，先 add_lesson 再说明需要老师选中新课次后再排。reply 用两三句话概述排课思路。`;
 
 export const planEdits = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -77,5 +78,27 @@ export const gradeOpen = createServerFn({ method: "POST" })
     return {
       items: data.questions.map((_, i) => ({ score: Math.max(0, Math.min(100, Math.round(Number(items[i]?.score) || 0))), feedback: String(items[i]?.feedback ?? "") })),
       comment: typeof out["comment"] === "string" ? out["comment"] : "",
+    };
+  });
+
+/** 课后复盘：根据整节课的时间线与作答，生成学情诊断和下节课建议 */
+export const reviewSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { lesson: string; minutes: number | null; timeline: string[]; answers: { item: string; said: string; score: number; comment: string }[] }) => {
+    if (d.timeline.length > 600) d.timeline = d.timeline.slice(-600);
+    return d;
+  })
+  .handler(async ({ data }) => {
+    const out = await deepseek([
+      { role: "system", content: `你是经验丰富的职业院校教研员，根据一节课的完整过程和学生作答做课后复盘。只依据给定数据，不编造；用老师听得懂的话，不要出现 answers、timeline 等字段名。输出 json：{"summary":"两三句话总体评价","mastered":["掌握较好的知识点"],"weak":[{"point":"薄弱知识点","evidence":"依据（引用作答）","advice":"怎么补"}],"pacing":"一句课堂节奏评价","next_lesson":["下节课具体建议，2-4 条"]}` },
+      { role: "user", content: JSON.stringify(data) },
+    ]);
+    const arr = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+    return {
+      summary: String(out["summary"] ?? ""),
+      mastered: arr(out["mastered"]),
+      weak: (Array.isArray(out["weak"]) ? out["weak"] : []).map((w) => { const x = (w ?? {}) as Record<string, unknown>; return { point: String(x["point"] ?? ""), evidence: String(x["evidence"] ?? ""), advice: String(x["advice"] ?? "") }; }),
+      pacing: String(out["pacing"] ?? ""),
+      next_lesson: arr(out["next_lesson"]),
     };
   });

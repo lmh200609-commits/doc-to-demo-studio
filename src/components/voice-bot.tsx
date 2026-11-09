@@ -19,6 +19,11 @@ const TOOLS: VoiceTool[] = [
   { name: "undo_last", description: "撤销上一次对课程的修改。", parameters: { type: "object", properties: {} } },
   { name: "start_class", description: "在上课页的课前自检后正式开始上课。", parameters: { type: "object", properties: {} } },
   { name: "class_command", description: "上课时控制大屏：打开某个课件/环节、下一个、上一个、再放一遍、停一下、确定、请同学作答、作答结束并评判、打开投影、下课。用简短中文指令。", parameters: { type: "object", properties: { command: { type: "string", description: "例如：打开清关流程动画 / 下一个 / 请同学回答 / 评判一下 / 下课" } }, required: ["command"] } },
+  { name: "remediate", description: "评判后针对同学答错的知识点做补救：自动把对应的补救课件或概念讲解打到大屏，并返回薄弱点。老师说“讲讲薄弱点/错的地方再讲一下/放补救视频”时调用。", parameters: { type: "object", properties: { which: { type: "string", description: "老师点名的补救课件，可省略" } } } },
+  { name: "list_courses", description: "在“我的课程”页，列出老师所有课程、课次和课件数量，用于概括课程库。", parameters: { type: "object", properties: {} } },
+  { name: "create_course", description: "在“我的课程”页新建一门课程（自带第一单元第1课、默认口令和评分），建好后打开它的备课页。", parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+  { name: "duplicate_course", description: "在“我的课程”页复制一门已有课程。", parameters: { type: "object", properties: { name: { type: "string", description: "要复制的课程名" } }, required: ["name"] } },
+  { name: "review_session", description: "在“课堂记录”页，对当前这节课做 AI 学情复盘：总体评价、薄弱点、下节课建议。", parameters: { type: "object", properties: {} } },
   { name: "student_answer", description: "上课作答阶段，把学生口头说出的答案记下来（例如“第一题选A，第二题选C”）。", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
 ];
 
@@ -29,7 +34,9 @@ const INSTRUCTIONS = `你是“小助教”，一位中国职业院校课堂里�
 2. 改课程一律调用 edit_course，并把工具返回的改动用口语简要复述，问老师“要这样改吗”；老师同意再调用 confirm_changes，不同意调用 cancel_changes。绝不说“已经改好”除非 confirm_changes 返回成功。
 3. 上课时老师给大屏下指令就调用 class_command；学生作答时调用 student_answer 记录，老师说“评判/作答结束”再用 class_command 评判，并把分数和评语说给全班听。
 4. 上课时老师在对学生讲课、不是对你说话时，保持安静，不要插话。
-5. 工具返回失败时，如实告诉老师原因和下一步。`;
+5. 评判后有同学出错，主动问老师“要不要针对薄弱点补救一下？”，老师同意就调用 remediate。
+6. 老师给讲义或大纲要排课，把全文原样传给 edit_course。新建/复制课程用 create_course / duplicate_course（先 go_to 我的课程）；课后复盘用 review_session（先 go_to 课堂记录）。
+7. 工具返回失败时，如实告诉老师原因和下一步。`;
 
 /** 工具结果给老师看的一行摘要 */
 function brief(r: string): string {
@@ -107,7 +114,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     return result;
   };
   const execTool = async (name: string, args: Record<string, unknown>) => {
-    const label: Record<string, string> = { see_screen: "看屏幕", go_to: "打开页面", edit_course: "准备修改", confirm_changes: "写入修改", cancel_changes: "取消", undo_last: "撤销", start_class: "开始上课", class_command: "操作大屏", student_answer: "记录作答" };
+    const label: Record<string, string> = { see_screen: "看屏幕", go_to: "打开页面", edit_course: "准备修改", confirm_changes: "写入修改", cancel_changes: "取消", undo_last: "撤销", start_class: "开始上课", class_command: "操作大屏", student_answer: "记录作答", remediate: "补救教学", list_courses: "查看课程库", create_course: "新建课程", duplicate_course: "复制课程", review_session: "课后复盘" };
     setBusy(label[name] ?? name);
     try {
       if (name === "see_screen") return JSON.stringify({ page: pathRef.current, screen: agent.current?.screen() ?? "首页或列表页，没有打开具体课程" });

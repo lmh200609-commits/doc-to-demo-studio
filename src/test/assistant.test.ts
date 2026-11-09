@@ -36,3 +36,18 @@ describe("助教改动校验", () => {
     expect(r.ops[0]).toMatchObject({ index: 2 });
   });
 });
+
+describe("讲义排课：新建练习带题目", () => {
+  it("选择题答案取首字母大写，缺题干/答案的题丢弃", () => {
+    const r = validateOps([{ op: "add_exercise", lesson_id: "l1", title: "随堂练", questions: [
+      { text: "报关由谁办理？", options: ["A. 报关行", "B. 买家"], answer: "a. 报关行" },
+      { text: "", options: [], answer: "x" },
+      { text: "简述清关流程", options: [], answer: "申报→查验→缴税→放行" },
+    ] }], course);
+    expect(r.ops[0]).toMatchObject({ questions: [{ answer: "A" }, { answer: "申报→查验→缴税→放行" }] });
+  });
+  it("没有任何有效题目的练习不会建", () => {
+    const r = validateOps([{ op: "add_exercise", lesson_id: "l1", title: "空", questions: [] }], course);
+    expect(r.ops).toHaveLength(0);
+  });
+});

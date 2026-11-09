@@ -140,6 +140,7 @@ export function Assistant({ course, lessonId, refresh }: { course: CourseBundle;
         {turns.length === 0 && (
           <div className="space-y-1 text-muted-foreground">
             <p>可以这样说：</p>
+            <button onClick={() => setText("请按下面的讲义给这节课排课：\n")} className="mb-1 block rounded-md border border-primary px-2 py-1 text-left text-primary">＋ 粘贴讲义 / 大纲，一键排课</button>
             {["给这节课加一个讲解环节，讲报关单怎么填", "动画的口令再加一个“看流程图”", "第 4 套第二题答案改成 B", "及格线改成 70 分", "“答完了”也算作答结束"].map((s) => (
               <button key={s} onClick={() => send(s)} className="block text-left hover:text-primary">· {s}</button>
             ))}
@@ -169,7 +170,7 @@ export function Assistant({ course, lessonId, refresh }: { course: CourseBundle;
         {busy && <p className="text-muted-foreground">助教正在想…</p>}
       </div>
       <div className="border-t p-3">
-        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="例如：把动画移到第一个；或粘贴一份讲义让我排课"
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={text.length > 60 ? 6 : 2} placeholder="例如：把动画移到第一个；或粘贴一份讲义让我排课"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }}
           className="w-full resize-none rounded-md border bg-background px-3 py-2 text-sm" />
         <div className="mt-2 flex gap-2">

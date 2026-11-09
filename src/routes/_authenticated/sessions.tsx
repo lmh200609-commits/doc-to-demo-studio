@@ -1,6 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { sessionsQuery, type SessionFull } from "@/lib/courses";
+import { reviewSession } from "@/lib/assistant.functions";
+import { useVoiceAgent } from "@/components/voice-bot";
+
+type Review = Awaited<ReturnType<typeof reviewSession>>;
 
 export const Route = createFileRoute("/_authenticated/sessions")({
   head: () => ({
@@ -75,7 +81,7 @@ function SessionsPage() {
           })}
         </ul>
       </aside>
-      {cur && <Detail s={cur} />}
+      {cur && <Detail key={cur.id} s={cur} />}
     </div>
   );
 }
@@ -88,6 +94,31 @@ function Detail({ s }: { s: SessionFull }) {
     ...s.session_events.map((e) => ({ at: e.created_at, who: e.who, text: e.text })),
     ...s.answers.map((a) => ({ at: a.created_at, who: "评判", text: `${a.asset_title}：同学回答“${a.student_text}”，${a.score} 分。${a.comment}` })),
   ].sort((a, b) => a.at.localeCompare(b.at));
+  const reviewFn = useServerFn(reviewSession);
+  const [review, setReview] = useState<Review | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const runReview = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await reviewFn({ data: {
+        lesson: `${s.course_name} · ${s.lesson_name}`, minutes: st.mins,
+        timeline: timeline.map((e) => `${time(e.at)} ${e.who}：${e.text}`),
+        answers: s.answers.map((a) => ({ item: a.asset_title, said: a.student_text, score: a.score, comment: a.comment })),
+      } });
+      setReview(r); return r;
+    } catch (e) { setErr((e as Error).message); return null; }
+    finally { setBusy(false); }
+  };
+  useVoiceAgent({
+    screen: () => JSON.stringify({ page: "课堂记录", lesson: s.lesson_name, stats: st, answers: s.answers.length, review }),
+    tools: {
+      review_session: async () => {
+        const r = review ?? (await runReview());
+        return r ? JSON.stringify({ ok: true, ...r, hint: "口语概括总体评价、最主要薄弱点和一两条下节课建议" }) : JSON.stringify({ ok: false, error: err || "复盘失败" });
+      },
+    },
+  });
 
   return (
     <section className="space-y-5">
@@ -96,6 +127,7 @@ function Detail({ s }: { s: SessionFull }) {
           <div className="label-caps">{s.course_name} · {fmt(s.started_at)}</div>
           <h2 className="font-display text-2xl font-bold">{s.lesson_name}</h2>
         </div>
+        <button disabled={busy} onClick={runReview} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-60">{busy ? "助教正在复盘…" : review ? "重新复盘" : "助教复盘这节课"}</button>
         <button onClick={() => exportCsv(s)} className="rounded-md border px-3 py-1.5 text-sm hover:bg-secondary">导出表格</button>
       </div>
       <div className="grid gap-3 sm:grid-cols-4">
@@ -108,6 +140,28 @@ function Detail({ s }: { s: SessionFull }) {
           <div key={k} className="panel p-4"><div className="label-caps">{k}</div><div className="mt-1 font-display text-2xl">{v}</div></div>
         ))}
       </div>
+      {err && <p className="text-sm text-destructive">复盘失败：{err}</p>}
+      {review && (
+        <div className="panel space-y-3 border-l-4 border-l-primary p-5 text-sm">
+          <div className="flex items-center gap-2"><span className="seal !h-7 !w-7 !text-xs">助</span><span className="font-display text-lg font-bold">课后复盘</span>
+            <button onClick={() => window.print()} className="ml-auto text-xs text-muted-foreground hover:text-foreground">打印</button></div>
+          <p className="leading-relaxed">{review.summary}</p>
+          {review.mastered.length > 0 && <p><span className="label-caps mr-2">掌握较好</span>{review.mastered.join("、")}</p>}
+          {review.weak.length > 0 && (
+            <div><span className="label-caps">薄弱点</span>
+              <ul className="mt-1 space-y-2">{review.weak.map((w, i) => (
+                <li key={i} className="border-b border-dashed pb-2 last:border-0"><b className="font-display">{w.point}</b>
+                  {w.evidence && <span className="text-muted-foreground"> —— {w.evidence}</span>}
+                  {w.advice && <div className="mt-0.5">建议：{w.advice}</div>}</li>))}
+              </ul></div>
+          )}
+          {review.pacing && <p><span className="label-caps mr-2">课堂节奏</span>{review.pacing}</p>}
+          {review.next_lesson.length > 0 && (
+            <div><span className="label-caps">下节课这样调整</span>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5">{review.next_lesson.map((n, i) => <li key={i}>{n}</li>)}</ol></div>
+          )}
+        </div>
+      )}
       {wrong.size > 0 && (
         <div className="panel p-4 text-sm">
           <span className="label-caps">最需要复习</span>

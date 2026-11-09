@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { coursesQuery } from "@/lib/courses";
 import { DEFAULT_RUBRICS, DEFAULT_VOCAB } from "@/lib/defaults";
+import { useVoiceAgent } from "@/components/voice-bot";
 
 export const Route = createFileRoute("/_authenticated/courses/")({
   head: () => ({
@@ -29,10 +30,13 @@ function CoursesPage() {
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    await createNamed(name);
+  };
+  const createNamed = async (raw: string): Promise<string | null> => {
+    if (!raw.trim()) return null;
     setBusy(true);
-    const { data: c, error } = await supabase.from("courses").insert({ name: name.trim() }).select().single();
-    if (error || !c) { setBusy(false); { toast.error("创建失败：" + error?.message); return; } }
+    const { data: c, error } = await supabase.from("courses").insert({ name: raw.trim() }).select().single();
+    if (error || !c) { setBusy(false); toast.error("创建失败：" + error?.message); return null; }
     const { data: u } = await supabase.from("units").insert({ course_id: c.id, name: "第一单元", position: 0 }).select().single();
     if (u) await supabase.from("lessons").insert({ unit_id: u.id, name: "第 1 课", position: 0 });
     await supabase.from("vocabulary").insert(DEFAULT_VOCAB.map((v, i) => ({ ...v, course_id: c.id, position: i })));
@@ -41,14 +45,35 @@ function CoursesPage() {
     setName("");
     await refresh();
     navigate({ to: "/courses/$courseId", params: { courseId: c.id } });
+    return c.id;
   };
 
   const duplicate = async (id: string) => {
     const { error } = await supabase.rpc("duplicate_course", { _src: id });
-    if (error) { toast.error("复制失败"); return; }
+    if (error) { toast.error("复制失败"); return false; }
     toast.success("已复制课程");
-    refresh();
+    await refresh();
+    return true;
   };
+
+  useVoiceAgent({
+    screen: () => JSON.stringify({ page: "我的课程", courses: courses.map((c) => ({ name: c.name, assets: c.assets.length, lessons: c.units.flatMap((u) => u.lessons.map((l) => l.name)) })) }),
+    tools: {
+      list_courses: () => JSON.stringify({ count: courses.length, courses: courses.map((c) => ({ name: c.name, units: c.units.map((u) => ({ unit: u.name, lessons: u.lessons.map((l) => l.name) })), assets: c.assets.length })) }),
+      create_course: async (a) => {
+        const n = String(a["name"] ?? "").trim();
+        if (!n) return JSON.stringify({ ok: false, error: "没有课程名称" });
+        const id = await createNamed(n);
+        return id ? JSON.stringify({ ok: true, created: n, note: "已打开备课页，可以接着说讲义或大纲让我排课" }) : JSON.stringify({ ok: false, error: "创建失败" });
+      },
+      duplicate_course: async (a) => {
+        const n = String(a["name"] ?? "").trim();
+        const c = courses.find((x) => x.name === n) ?? courses.find((x) => n && (x.name.includes(n) || n.includes(x.name)));
+        if (!c) return JSON.stringify({ ok: false, error: `没找到课程「${n}」`, have: courses.map((x) => x.name) });
+        return (await duplicate(c.id)) ? JSON.stringify({ ok: true, copied: c.name }) : JSON.stringify({ ok: false, error: "复制失败" });
+      },
+    },
+  });
 
   const remove = async (id: string, n: string) => {
     if (!confirm(`确定删除「${n}」？课程下的所有课件、练习题和口令都会一起删除。`)) return;

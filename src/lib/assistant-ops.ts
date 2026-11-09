@@ -8,6 +8,7 @@ export type Op =
   | { op: "add_lesson"; unit_id: string; name: string }
   | { op: "add_step"; lesson_id: string; type: AssetType; title: string; content?: string; triggers?: string[]; at?: number }
   | { op: "update_asset"; code: string; title?: string; content?: string; triggers?: string[]; aliases?: string[]; misconceptions?: string; require_confirm?: boolean; related_codes?: string[] }
+  | { op: "add_exercise"; lesson_id: string; title: string; triggers?: string[]; at?: number; questions: { text: string; options: string[]; answer: string }[] }
   | { op: "remove_step"; step_id: string }
   | { op: "move_step"; step_id: string; to: number }
   | { op: "set_question"; exercise_code: string; index: number; text?: string; options?: string[]; answer?: string; concept_code?: string | null }
@@ -43,6 +44,15 @@ export function validateOps(raw: unknown, course: CourseBundle): { ops: Op[]; dr
         if (!lessons.some((l) => l.id === o["lesson_id"])) { bad("新增环节：找不到课次"); break; }
         if (!TYPES.includes(type) || !str(o["title"])) { bad("新增环节：类型或标题不对"); break; }
         ops.push(clean({ op: "add_step", lesson_id: o["lesson_id"] as string, type, title: str(o["title"])!, content: str(o["content"]), triggers: list(o["triggers"]), at: num(o["at"]) }) as Op); break;
+      }
+      case "add_exercise": {
+        if (!lessons.some((l) => l.id === o["lesson_id"])) { bad("新增练习：找不到课次"); break; }
+        const qs = (Array.isArray(o["questions"]) ? o["questions"] : []).map((q) => {
+          const x = (q ?? {}) as Record<string, unknown>;
+          return { text: str(x["text"]) ?? "", options: list(x["options"]) ?? [], answer: (str(x["answer"]) ?? "") };
+        }).filter((q) => q.text && q.answer).map((q) => (q.options.length ? { ...q, answer: q.answer.toUpperCase().slice(0, 1) } : q));
+        if (!str(o["title"]) || !qs.length) { bad("新增练习：缺少标题或题目"); break; }
+        ops.push(clean({ op: "add_exercise", lesson_id: o["lesson_id"] as string, title: str(o["title"])!, triggers: list(o["triggers"]), at: num(o["at"]), questions: qs }) as Op); break;
       }
       case "update_asset":
         if (!asset(o["code"])) { bad(`修改：找不到编号 ${String(o["code"])}`); break; }
@@ -88,6 +98,7 @@ export function describeOp(op: Op, course: CourseBundle): string {
   switch (op.op) {
     case "add_lesson": return `新增课次「${op.name}」`;
     case "add_step": return `在「${lessons.find((l) => l.id === op.lesson_id)?.name}」新增${typeLabel[op.type]}「${op.title}」${op.triggers?.length ? `，口令：${op.triggers.join("、")}` : ""}`;
+    case "add_exercise": return `在「${lessons.find((l) => l.id === op.lesson_id)?.name}」新增练习「${op.title}」，共 ${op.questions.length} 题：${op.questions.map((q, i) => `${i + 1}. ${q.text}${q.options.length ? `（答案 ${q.answer}）` : "（简答）"}`).join("  ")}`;
     case "update_asset": {
       const parts: string[] = [];
       if (op.title) parts.push(`标题改为「${op.title}」`);
@@ -149,6 +160,7 @@ async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | nu
 /** 依次执行改动，返回撤销所需的记录（倒序执行即可复原） */
 export async function applyOps(ops: Op[], course: CourseBundle): Promise<Undo[]> {
   const undo: Undo[] = [];
+  const added: Record<string, number> = {}; // 同一批里连续新增环节时依次往后排
   const stepsOf = (lessonId: string) => course.units.flatMap((u) => u.lessons).find((l) => l.id === lessonId)?.steps ?? [];
   const reposition = async (ids: string[], prev: { id: string; position: number }[]) => {
     for (const p of prev) undo.push({ table: "steps", kind: "update", id: p.id, row: { position: p.position } });
@@ -161,14 +173,20 @@ export async function applyOps(ops: Op[], course: CourseBundle): Promise<Undo[]>
         const r = await must(supabase.from("lessons").insert({ unit_id: op.unit_id, name: op.name, position: unit.lessons.length }).select("id").single());
         undo.push({ table: "lessons", kind: "delete", id: r.id }); break;
       }
-      case "add_step": {
-        const code = `${PREFIX[op.type]}-${Math.random().toString(36).slice(2, 6)}`;
-        const a = await must(supabase.from("assets").insert({ course_id: course.id, code, type: op.type, title: op.title, content: op.content ?? "", triggers: op.triggers ?? [] }).select("id").single());
+      case "add_step":
+      case "add_exercise": {
+        const type = op.op === "add_exercise" ? "exercise" : op.type;
+        const code = `${PREFIX[type]}-${Math.random().toString(36).slice(2, 6)}`;
+        const content = op.op === "add_step" ? op.content ?? "" : "";
+        const a = await must(supabase.from("assets").insert({ course_id: course.id, code, type, title: op.title, content, triggers: op.triggers ?? [] }).select("id").single());
+        if (op.op === "add_exercise") await must(supabase.from("questions").insert(op.questions.map((q, i) => ({ asset_id: a.id, text: q.text, options: q.options, answer: q.answer, position: i }))));
         undo.push({ table: "assets", kind: "delete", id: a.id });
         const existing = stepsOf(op.lesson_id);
-        const s = await must(supabase.from("steps").insert({ lesson_id: op.lesson_id, asset_id: a.id, label: op.title, position: existing.length }).select("id").single());
+        const pos = existing.length + (added[op.lesson_id] ?? 0);
+        added[op.lesson_id] = (added[op.lesson_id] ?? 0) + 1;
+        const s = await must(supabase.from("steps").insert({ lesson_id: op.lesson_id, asset_id: a.id, label: op.title, position: pos }).select("id").single());
         undo.push({ table: "steps", kind: "delete", id: s.id });
-        if (op.at && op.at <= existing.length) {
+        if (op.at && op.at <= existing.length && pos === existing.length) {
           const ids = existing.map((x) => x.id);
           ids.splice(op.at - 1, 0, s.id);
           await reposition(ids, existing);

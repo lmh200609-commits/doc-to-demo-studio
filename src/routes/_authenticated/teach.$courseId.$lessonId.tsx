@@ -300,7 +300,8 @@ function Console() {
       flow: flow.map((a, i) => `${i + 1}. ${a.title}（${a.type}，口令：${a.triggers.join("/")}）`),
       waiting_confirm: pending?.title ?? null,
       collected_answer: answer || null,
-      last_result: result ? { score: result.score, pass: result.pass, comment: result.comment } : null,
+      last_result: result ? { score: result.score, pass: result.pass, comment: result.comment, wrong_items: result.items.filter((x) => !x.ok).map((x) => x.q.text), weak_concepts: result.weakConcepts.map((c) => concepts.find((x) => x.code === c)?.title ?? c) } : null,
+      remedies: result ? remedies(result.weakConcepts, assets).map((a) => a.title) : [],
       lab: lab ?? null,
       preflight_issues: issues.length,
     }),
@@ -313,6 +314,22 @@ function Console() {
         if (/投影|大屏|第二屏/.test(c)) { openProjector(); return "已尝试打开投影窗口；如被浏览器拦截，请老师点一下“打开投影”按钮"; }
         awakeUntil.current = Date.now() + AWAKE_MS;
         return collect(() => handleRef.current(c, false));
+      },
+      remediate: (a) => {
+        if (!started) return JSON.stringify({ ok: false, error: "还没开始上课" });
+        if (!result) return JSON.stringify({ ok: false, error: "还没有评判结果，先组织作答并评判" });
+        const list = remedies(result.weakConcepts, assets);
+        const wrong = result.items.filter((x) => !x.ok);
+        const want = String(a["which"] ?? "").trim();
+        const pick = (want && list.find((x) => x.title.includes(want) || want.includes(x.title))) || list[0];
+        if (pick) {
+          log("教师", `补救：${pick.title}`); show(pick, true);
+          return JSON.stringify({ ok: true, showing: pick.title, weak: result.weakConcepts.map((c) => concepts.find((x) => x.code === c)?.title ?? c), others: list.filter((x) => x !== pick).map((x) => x.title), hint: "用一两句话点出同学错在哪，再引导看大屏" });
+        }
+        // 没配补救课件：把错题对应的概念讲解直接打到大屏
+        const c = concepts.find((x) => result.weakConcepts.includes(x.code));
+        if (c) { log("教师", `补救：${c.title}`); show(c, true); return JSON.stringify({ ok: true, showing: c.title, note: "没有配置补救课件，已打开对应概念" }); }
+        return JSON.stringify({ ok: true, showing: null, wrong_questions: wrong.map((x) => ({ question: x.q.text, answer: x.q.answer })), note: "没有关联课件，请你口头讲解这些错题的正确答案和理由" });
       },
       student_answer: (a) => {
         const t = String(a["text"] ?? "").trim();
