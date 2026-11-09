@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { validateCourseware } from "@/lib/courseware";
 
 export type Course = Tables<"courses">;
 export type Unit = Tables<"units">;
@@ -80,14 +81,15 @@ export const sessionsQuery = queryOptions({
 });
 
 /** 上传课件文件到老师自己的私有文件夹 */
-export async function uploadFile(courseId: string, file: File) {
+export async function uploadFile(courseId: string, file: File, assetType?: string) {
+  const mime = validateCourseware(file, assetType);
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) throw new Error("请先登录");
-  const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "bin";
+  const ext = file.name.includes(".") ? file.name.split(".").pop()?.toLowerCase() ?? "bin" : "bin";
   const path = `${u.user.id}/${courseId}/${crypto.randomUUID()}.${ext}`;
-  const { error } = await supabase.storage.from("courseware").upload(path, file, file.type ? { contentType: file.type } : {});
+  const { error } = await supabase.storage.from("courseware").upload(path, file, { contentType: mime });
   if (error) throw error;
-  return { storage_path: path, mime_type: file.type || (ext === "html" || ext === "htm" ? "text/html" : null) };
+  return { storage_path: path, mime_type: mime };
 }
 
 export async function signedUrl(path: string) {

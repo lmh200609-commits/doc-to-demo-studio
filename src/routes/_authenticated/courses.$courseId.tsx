@@ -8,6 +8,10 @@ import { intentLabel, isMissing, matchIntent, preflight, typeLabel, type AssetTy
 import { DEFAULT_RUBRICS, DEFAULT_VOCAB } from "@/lib/defaults";
 import { applyPack, exportPack, parsePack } from "@/lib/package";
 import { Assistant } from "@/components/assistant";
+import { Stage } from "@/components/classroom";
+import { commitUploadedFile } from "@/lib/courseware";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/courses/$courseId")({
   head: () => ({
@@ -56,7 +60,7 @@ function PrepPage() {
           <div><InlineText value={course.name} className="font-display text-2xl font-bold" onSave={(name) => name && run(supabase.from("courses").update({ name }).eq("id", courseId), refresh)} /></div>
         </div>
         <button onClick={() => setDialog("import")} className={btnGhost}>导入课件包</button>
-        <button onClick={() => exportPack(course)} className={btnGhost}>导出</button>
+        <button onClick={() => { exportPack(course); if (course.assets.some((a) => a.storage_path)) toast.warning("已导出课程配置；上传的文件不包含在其中，请保留原始文件，重新导入时一起选择。"); }} className={btnGhost}>导出</button>
         <button onClick={() => setDialog("settings")} className={btnGhost}>课程设置（通用口令 · 评分）</button>
       </div>
 
@@ -238,6 +242,7 @@ function AssetEditor({ asset, course, stepId, onRemoveFromLesson, refresh }: { a
   const [confirmIt, setConfirmIt] = useState(asset.require_confirm);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
   const usedIn = course.units.flatMap((u) => u.lessons).filter((l) => l.steps.some((s) => s.asset_id === asset.id)).length;
   const isMedia = ["animation", "video", "audio", "image"].includes(type);
 
@@ -245,15 +250,17 @@ function AssetEditor({ asset, course, stepId, onRemoveFromLesson, refresh }: { a
     if (!title.trim()) return void toast.error("请填写名称");
     setBusy(true);
     try {
-      const up = file ? await uploadFile(course.id, file) : null;
-      if (up && asset.storage_path) await supabase.storage.from("courseware").remove([asset.storage_path]);
+      const up = file ? await uploadFile(course.id, file, type) : null;
       const row = {
         title: title.trim(), content, misconceptions: misc, related_codes: related, require_confirm: confirmIt,
         triggers: splitList(triggers), aliases: splitList(aliases), ...(up ? { ...up, page_url: null } : {}),
       };
-      const { error } = await supabase.from("assets").update(row).eq("id", asset.id);
-      if (error) throw error;
-      await supabase.from("steps").update({ label: row.title }).eq("id", stepId);
+      await commitUploadedFile(up?.storage_path ?? null, asset.storage_path, async () => {
+        const { error } = await supabase.from("assets").update(row).eq("id", asset.id).select("id").single();
+        if (error) throw error;
+      });
+      const { error: labelError } = await supabase.from("steps").update({ label: row.title }).eq("id", stepId);
+      if (labelError) toast.warning("课件已保存，但环节名称同步失败，请重试");
       setFile(null);
       toast.success("已保存");
       await refresh();
@@ -262,9 +269,11 @@ function AssetEditor({ asset, course, stepId, onRemoveFromLesson, refresh }: { a
   };
   const destroy = async () => {
     if (!confirm(`彻底删除「${asset.title}」？${usedIn > 1 ? `它还用在另外 ${usedIn - 1} 节课里，` : ""}删除后无法恢复。`)) return;
-    await supabase.from("steps").delete().eq("asset_id", asset.id);
-    if (asset.storage_path) await supabase.storage.from("courseware").remove([asset.storage_path]);
-    run(supabase.from("assets").delete().eq("id", asset.id), refresh, "已删除");
+    const { error: stepError } = await supabase.from("steps").delete().eq("asset_id", asset.id);
+    if (stepError) return void toast.error("删除失败：" + stepError.message);
+    if (await run(supabase.from("assets").delete().eq("id", asset.id), refresh, "已删除")) {
+      if (asset.storage_path) await supabase.storage.from("courseware").remove([asset.storage_path]);
+    }
   };
 
   const remediable = course.assets.filter((a) => a.id !== asset.id && a.type !== "concept" && a.type !== "exercise");
@@ -293,7 +302,7 @@ function AssetEditor({ asset, course, stepId, onRemoveFromLesson, refresh }: { a
         </>
       )}
       {(isMedia || type === "experiment") && (
-        <Field label={type === "experiment" ? "实验网页（可选）" : "文件"} hint={`${fileStatus}。${type === "experiment" ? "上传自研实验网页后，学生在页面上的操作结果会自动回传评分。" : type === "animation" ? "可以上传网页动画、GIF 或视频。" : ""}单个文件不超过 50MB。`}>
+        <Field label={type === "experiment" ? "实验网页（可选）" : "文件"} hint={`${fileStatus}。${type === "experiment" ? "请上传包含全部脚本与样式的单个 HTML 实验网页。" : type === "animation" ? "支持独立 HTML 网页、GIF 或视频。" : ""}单个文件不超过 50MB。`}>
           <input type="file" accept={ACCEPT[type]} onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
         </Field>
       )}
@@ -318,12 +327,19 @@ function AssetEditor({ asset, course, stepId, onRemoveFromLesson, refresh }: { a
 
       <div className="flex flex-wrap items-center gap-3">
         <button disabled={busy} onClick={save} className={btnPrimary}>{busy ? "保存中…" : "保存"}</button>
+        <Button variant="outline" size="sm" onClick={() => setPreview(true)} disabled={busy || !!file}>预览已保存课件</Button>
         {usedIn > 1 && <span className="text-xs text-muted-foreground">这个内容用在 {usedIn} 节课里，修改会同步</span>}
         <button onClick={onRemoveFromLesson} className={`${btnGhost} ml-auto`}>从本课移除</button>
         <button onClick={destroy} className={`${btnGhost} hover:text-destructive`}>彻底删除</button>
       </div>
 
       {type === "exercise" && <Questions set={asset} course={course} refresh={refresh} />}
+      <Dialog open={preview} onOpenChange={setPreview}>
+        <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-4xl">
+          <DialogTitle>课件预览</DialogTitle>
+          <Stage asset={asset} result={null} answer="" listening={false} lab={null} nonce={0} onLabResult={() => {}} />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { parseOrder, typeLabel, type AssetType, type ChoiceResult } from "@/lib/engine";
 import { signedUrl, type AssetFull } from "@/lib/courses";
+import { Button } from "@/components/ui/button";
+import { fileMime } from "@/lib/courseware";
 
 /** 旧版内置动画：清关流程图（新课程使用需求包里的网页动画） */
 export function ClearanceFlow() {
@@ -23,16 +25,20 @@ export function ClearanceFlow() {
 function HtmlFrame({ asset, tall }: { asset: AssetFull; tall?: boolean | undefined }) {
   const [doc, setDoc] = useState<string | null>(null);
   const [err, setErr] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (asset.page_url || !asset.storage_path) return;
     let alive = true;
     setDoc(null); setErr(false);
-    signedUrl(asset.storage_path).then((u) => fetch(u)).then((r) => r.text()).then((t) => alive && setDoc(t)).catch(() => alive && setErr(true));
+    signedUrl(asset.storage_path).then((u) => fetch(u)).then((r) => {
+      if (!r.ok) throw new Error("网页读取失败");
+      return r.text();
+    }).then((t) => alive && setDoc(t)).catch(() => alive && setErr(true));
     return () => { alive = false; };
-  }, [asset.page_url, asset.storage_path]);
+  }, [asset.page_url, asset.storage_path, retry]);
   const cls = `w-full rounded-md border bg-card ${tall ? "h-[72vh]" : "h-[520px]"}`;
   if (asset.page_url) return <iframe src={asset.page_url} title={asset.title} sandbox="allow-scripts" className={cls} />;
-  if (err) return <p className="text-destructive">网页读取失败，请在备课页重新上传。</p>;
+  if (err) return <div className="space-y-3"><p className="text-destructive">网页读取失败，请检查网络或重新上传。</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}>重新加载</Button></div>;
   if (doc === null) return <p className="text-muted-foreground">正在载入…</p>;
   return <iframe srcDoc={doc} title={asset.title} sandbox="allow-scripts" className={cls} />;
 }
@@ -40,23 +46,24 @@ function HtmlFrame({ asset, tall }: { asset: AssetFull; tall?: boolean | undefin
 function MediaView({ asset, tall }: { asset: AssetFull; tall?: boolean | undefined }) {
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true;
     setUrl(null); setErr(false);
     if (asset.storage_path) signedUrl(asset.storage_path).then((u) => alive && setUrl(u)).catch(() => alive && setErr(true));
     return () => { alive = false; };
-  }, [asset.storage_path]);
-  if (err) return <p className="text-destructive">文件读取失败，请在备课页重新上传。</p>;
+  }, [asset.storage_path, retry]);
+  if (err) return <div className="space-y-3"><p className="text-destructive">文件无法播放或读取，请检查格式或重新上传。</p><Button variant="outline" onClick={() => setRetry((n) => n + 1)}>重新加载</Button></div>;
   if (!url) return <p className="text-muted-foreground">正在载入…</p>;
-  const mime = asset.mime_type ?? "";
+  const mime = fileMime({ name: asset.storage_path ?? "", type: asset.mime_type ?? "" });
   const h = tall ? "max-h-[72vh]" : "max-h-[520px]";
-  if (asset.type === "audio" || mime.startsWith("audio")) return <audio src={url} controls autoPlay className="w-full" />;
-  if (mime.startsWith("video")) return <video src={url} controls autoPlay className={`${h} w-full rounded-md bg-foreground`} />;
-  if (mime.startsWith("image")) return <img src={url} alt={asset.title} className={`mx-auto ${h} rounded-md`} />;
+  if (asset.type === "audio" || mime.startsWith("audio")) return <audio src={url} controls autoPlay onError={() => setErr(true)} className="w-full" />;
+  if (asset.type === "video" || mime.startsWith("video")) return <video src={url} controls autoPlay onError={() => setErr(true)} className={`${h} w-full rounded-md bg-foreground`} />;
+  if (asset.type === "image" || mime.startsWith("image")) return <img src={url} alt={asset.title} onError={() => setErr(true)} className={`mx-auto ${h} rounded-md`} />;
   return <p className="text-muted-foreground">无法直接展示这种文件。</p>;
 }
 
-const isHtml = (a: AssetFull) => !!a.page_url || (a.mime_type ?? "").includes("html");
+const isHtml = (a: AssetFull) => !!a.page_url || fileMime({ name: a.storage_path ?? "", type: a.mime_type ?? "" }).includes("html");
 
 /** 排序实验（没有上传实验网页时使用）：学生按正确顺序点击 */
 function OrderLab({ asset, onResult }: { asset: AssetFull; onResult: (student: string[]) => void }) {

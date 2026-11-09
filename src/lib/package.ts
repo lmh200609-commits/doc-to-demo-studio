@@ -1,17 +1,19 @@
 // 课件包导入/导出：支持需求包格式（manifest.json + 题组 + concepts.json + rubrics.json + 网页文件）和本平台导出的整课包
 import { supabase } from "@/integrations/supabase/client";
 import { uploadFile, type CourseBundle } from "@/lib/courses";
+import { commitUploadedFile } from "@/lib/courseware";
 
 export type NQuestion = { text: string; options: string[]; answer: string; concept_code: string | null };
 export type NAsset = {
   code: string; type: string; title: string; aliases: string[]; triggers: string[]; content: string;
   misconceptions: string; related_codes: string[]; require_confirm: boolean; questions: NQuestion[] | null; file: string | null;
+  page_url?: string | null;
 };
 export type NRubric = { applies_to: string; score_correct?: number; score_wrong?: number; pass_threshold?: number; feedback_correct?: string; feedback_wrong?: string; description?: string };
 export type NPack = { name: string | null; assets: NAsset[]; rubrics: NRubric[]; flow: string[] };
 
 const arr = (x: unknown): string[] => (Array.isArray(x) ? x.map(String) : []);
-const base = (p: string) => p.split("/").pop()!.toLowerCase();
+const base = (p: string) => p.split("/").pop()?.toLowerCase() ?? "";
 
 /** 把读到的若干 JSON 文件合并解析成一个统一的课件包（纯函数，便于测试） */
 export function parsePack(files: { name: string; json: any }[]): NPack {
@@ -75,44 +77,58 @@ export async function applyPack(course: CourseBundle, pack: NPack, rawFiles: Fil
     const existing = course.assets.find((x) => x.code === a.code);
     let file: { storage_path: string; mime_type: string | null } | null = null;
     if (a.file) {
-      const f = fileByName.get(a.file);
-      if (f) file = await uploadFile(course.id, f);
+      const f = fileByName.get(base(a.file));
+      if (f) file = await uploadFile(course.id, f, a.type);
       else if (!existing?.storage_path) warnings.push(`「${a.title}」需要的文件 ${a.file} 没有一起选择，导入后请补传`);
     }
     const row = {
       type: a.type, title: a.title, aliases: a.aliases, triggers: a.triggers, content: a.content,
       misconceptions: a.misconceptions, related_codes: a.related_codes, require_confirm: a.require_confirm,
-      ...(file ?? {}),
+      ...(file ? { ...file, page_url: null } : a.page_url?.startsWith("/courseware/") ? { page_url: a.page_url } : {}),
     };
-    const res = existing
-      ? await supabase.from("assets").update(row).eq("id", existing.id).select("id").single()
-      : await supabase.from("assets").insert({ ...row, code: a.code, course_id: course.id }).select("id").single();
-    if (res.error || !res.data) throw new Error(`「${a.title}」保存失败：${res.error?.message}`);
-    ids.set(a.code, res.data.id);
+    const saved = await commitUploadedFile(file?.storage_path ?? null, existing?.storage_path ?? null, async () => {
+      const res = existing
+        ? await supabase.from("assets").update(row).eq("id", existing.id).select("id").single()
+        : await supabase.from("assets").insert({ ...row, code: a.code, course_id: course.id }).select("id").single();
+      if (res.error || !res.data) throw new Error(`「${a.title}」保存失败：${res.error?.message}`);
+      return res.data;
+    });
+    ids.set(a.code, saved.id);
     if (a.questions) {
-      await supabase.from("questions").delete().eq("asset_id", res.data.id);
-      if (a.questions.length)
-        await supabase.from("questions").insert(a.questions.map((q, i) => ({ ...q, asset_id: res.data!.id, position: i })));
+      const { error: deleteError } = await supabase.from("questions").delete().eq("asset_id", saved.id);
+      if (deleteError) throw new Error(`「${a.title}」题目更新失败：${deleteError.message}`);
+      if (a.questions.length) {
+        const { error } = await supabase.from("questions").insert(a.questions.map((q, i) => ({ ...q, asset_id: saved.id, position: i })));
+        if (error) throw new Error(`「${a.title}」题目保存失败：${error.message}`);
+      }
     }
   }
   for (const r of pack.rubrics) {
     const ex = course.rubrics.find((x) => x.applies_to === r.applies_to);
     const clean = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined && v !== null)) as NRubric;
-    if (ex) await supabase.from("rubrics").update(clean).eq("id", ex.id);
+    const { error } = ex ? await supabase.from("rubrics").update(clean).eq("id", ex.id)
+      : await supabase.from("rubrics").insert({ ...clean, course_id: course.id, code: `import-${crypto.randomUUID()}`, title: r.applies_to });
+    if (error) throw new Error(`评分标准保存失败：${error.message}`);
   }
   const flow = pack.flow.filter((c) => ids.has(c));
   if (flow.length) {
     let unit = course.units[0];
     if (!unit) {
-      const { data } = await supabase.from("units").insert({ course_id: course.id, name: "第一单元", position: 0 }).select().single();
+      const { data, error } = await supabase.from("units").insert({ course_id: course.id, name: "第一单元", position: 0 }).select().single();
+      if (error || !data) throw new Error(`单元保存失败：${error?.message}`);
       unit = data ? { ...data, lessons: [] } : undefined;
     }
     if (unit) {
-      const { data: l } = await supabase.from("lessons").insert({ unit_id: unit.id, name: lessonName, position: unit.lessons.length }).select().single();
+      const { data: l, error } = await supabase.from("lessons").insert({ unit_id: unit.id, name: lessonName, position: unit.lessons.length }).select().single();
+      if (error || !l) throw new Error(`课次保存失败：${error?.message}`);
       if (l) {
         const concepts = pack.assets.filter((a) => a.type === "concept" && !flow.includes(a.code)).map((a) => a.code);
         const all = [...concepts.slice(0, 1), ...flow];
-        await supabase.from("steps").insert(all.map((c, i) => ({ lesson_id: l.id, asset_id: ids.get(c)!, label: pack.assets.find((a) => a.code === c)!.title, position: i })));
+        const { error: stepError } = await supabase.from("steps").insert(all.map((c, i) => ({ lesson_id: l.id, asset_id: ids.get(c) ?? null, label: pack.assets.find((a) => a.code === c)?.title ?? c, position: i })));
+        if (stepError) {
+          await supabase.from("lessons").delete().eq("id", l.id);
+          throw new Error(`教学环节保存失败：${stepError.message}`);
+        }
         return { lessonId: l.id, count: ids.size, warnings };
       }
     }
@@ -129,7 +145,7 @@ export function exportPack(course: CourseBundle) {
       code: a.code, type: a.type, title: a.title, aliases: a.aliases, triggers: a.triggers, content: a.content,
       misconceptions: a.misconceptions, related_codes: a.related_codes, require_confirm: a.require_confirm,
       questions: a.type === "exercise" ? a.questions.map((q) => ({ text: q.text, options: q.options, answer: q.answer, concept_code: q.concept_code })) : null,
-      file: null,
+      file: a.storage_path?.split("/").pop() ?? null, page_url: a.page_url,
     })),
     lessonFlow: [...new Set(flow)],
     rubrics: course.rubrics.map(({ applies_to, score_correct, score_wrong, pass_threshold, feedback_correct, feedback_wrong, description }) => ({ applies_to, score_correct, score_wrong, pass_threshold, feedback_correct, feedback_wrong, description })),
@@ -138,4 +154,5 @@ export function exportPack(course: CourseBundle) {
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   a.download = `${course.name}.json`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
