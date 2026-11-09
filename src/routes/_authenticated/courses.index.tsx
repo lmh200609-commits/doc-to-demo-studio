@@ -10,6 +10,8 @@ import { useVoiceAgent } from "@/components/voice-bot";
 export const Route = createFileRoute("/_authenticated/courses/")({
   head: () => ({
     meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { title: "我的课程 · 小助教智能课堂" },
       { name: "description", content: "管理您的课程、单元与课次，选择一节课开始上课。" },
       { property: "og:title", content: "我的课程 · 小助教智能课堂" },

@@ -6,6 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { title: "设置新密码 · 小助教智能课堂" },
       { name: "description", content: "为您的老师账号设置新密码。" },
       { property: "og:title", content: "设置新密码 · 小助教智能课堂" },

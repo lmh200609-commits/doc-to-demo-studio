@@ -26,22 +26,27 @@ export function Assistant({ course, lessonId, refresh }: { course: CourseBundle;
   const add = (who: Turn["who"], t: string) => setTurns((x) => [...x, { who, text: t }].slice(-20));
 
   const confirm = async (p = pending) => {
-    if (!p) return;
+    if (!p) return { ok: false, error: "现在没有待确认的改动" };
     const ops = p.ops.filter((_, i) => p.keep[i]);
-    if (!ops.length) { setPending(null); return add("助教", "好的，这次什么都不改。"); }
+    if (!ops.length) { setPending(null); add("助教", "好的，这次什么都不改。"); return { ok: true, applied: 0 }; }
     setBusy(true);
     let undo: Undo[] = [];
+    let result: { ok: boolean; applied?: number; error?: string };
     try {
       undo = await applyOps(ops, course);
-      await supabase.from("assistant_actions").insert({ course_id: course.id, instruction: p.instruction, reply: p.reply, ops: ops as never, undo: undo as never });
+      const { error } = await supabase.from("assistant_actions").insert({ course_id: course.id, instruction: p.instruction, reply: p.reply, ops: ops as never, undo: undo as never });
+      if (error) throw new Error(error.message);
       add("助教", `已完成 ${ops.length} 处修改。说“撤销”可以恢复。`);
       toast.success("助教已修改课程");
+      result = { ok: true, applied: ops.length };
     } catch (e) {
       if (undo.length) await undoOps(undo).catch(() => {});
       add("助教", "修改没有成功：" + (e as Error).message);
+      result = { ok: false, error: (e as Error).message };
     }
     setPending(null); setBusy(false);
     await refresh();
+    return result;
   };
 
   const undoLast = async () => {
@@ -97,9 +102,8 @@ export function Assistant({ course, lessonId, refresh }: { course: CourseBundle;
       confirm_changes: async () => {
         const p = pendingRef.current;
         if (!p) return JSON.stringify({ ok: false, error: "现在没有待确认的改动" });
-        const n = p.keep.filter(Boolean).length;
-        await confirm(p);
-        return JSON.stringify({ ok: true, applied: n, note: "已写入课程，屏幕已刷新；老师可以说撤销" });
+        const result = await confirm(p);
+        return JSON.stringify({ ...result, ...(result.ok ? { note: "已写入课程，屏幕已刷新；老师可以说撤销" } : {}) });
       },
       cancel_changes: () => { setPending(null); add("助教", "好的，已取消。"); return "已取消这次改动"; },
       undo_last: async () => { await undoLast(); return "已执行撤销，看助教面板里的结果"; },

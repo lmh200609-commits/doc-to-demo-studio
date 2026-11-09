@@ -24,3 +24,5 @@
 - In class, keyword matching runs first and the AI is consulted only when it misses; questions with no options are graded by the AI against the stored reference answer.
 - The voice assistant is a full-duplex Doubao realtime call (`src/lib/voice-call.ts`, `src/components/voice-bot.tsx`) proxied through `/api/voice` (Worker in `src/server.ts`, dev plugin in `vite.config.ts`) with `DOUBAO_API_KEY` server-side; pages expose abilities via `useVoiceAgent`, and course edits still go through DeepSeek ops + teacher confirmation — so the key never reaches the browser and voice never writes unreviewed.
 - Post-class review (`reviewSession`) and handout lesson-building (`add_exercise` op) also go through DeepSeek server functions; reviews are generated on demand and not stored, so they always reflect the latest records.
+
+- Course metadata edits use the same validated assistant ops, confirmation and undo pipeline as lesson edits; both voice and text report the actual write result rather than assuming success.

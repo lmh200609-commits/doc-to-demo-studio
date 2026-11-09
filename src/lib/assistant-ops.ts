@@ -5,6 +5,7 @@ import type { CourseBundle } from "@/lib/courses";
 import { typeLabel, type AssetType } from "@/lib/engine";
 
 export type Op =
+  | { op: "update_course"; name?: string; description?: string }
   | { op: "add_lesson"; unit_id: string; name: string }
   | { op: "add_step"; lesson_id: string; type: AssetType; title: string; content?: string; triggers?: string[]; at?: number }
   | { op: "update_asset"; code: string; title?: string; content?: string; triggers?: string[]; aliases?: string[]; misconceptions?: string; require_confirm?: boolean; related_codes?: string[] }
@@ -16,7 +17,7 @@ export type Op =
   | { op: "update_rubric"; applies_to: string; score_correct?: number; score_wrong?: number; pass_threshold?: number; feedback_correct?: string; feedback_wrong?: string }
   | { op: "add_command"; intent: string; phrase: string; keywords: string[] };
 
-export type Undo = { table: "lessons" | "steps" | "assets" | "questions" | "rubrics" | "vocabulary"; kind: "delete" | "update" | "insert"; id: string; row?: Record<string, unknown> };
+export type Undo = { table: "courses" | "lessons" | "steps" | "assets" | "questions" | "rubrics" | "vocabulary"; kind: "delete" | "update" | "insert"; id: string; row?: Record<string, unknown> };
 
 const TYPES = Object.keys(typeLabel) as AssetType[];
 export const INTENTS = ["WAKE", "STOP", "CONFIRM", "NEXT", "PREV", "REPEAT", "START_ANSWER", "JUDGE", "PLAY_ASSET"];
@@ -36,6 +37,12 @@ export function validateOps(raw: unknown, course: CourseBundle): { ops: Op[]; dr
     const o = (r ?? {}) as Record<string, unknown>;
     const bad = (why: string) => dropped.push(why);
     switch (o["op"]) {
+      case "update_course": {
+        const name = str(o["name"]);
+        const description = typeof o["description"] === "string" ? o["description"].trim() : undefined;
+        if ((o["name"] !== undefined && !name) || (!name && description === undefined)) { bad("修改课程：名称不能为空，或没有可修改的字段"); break; }
+        ops.push(clean({ op: "update_course", name, description }) as Op); break;
+      }
       case "add_lesson":
         if (!course.units.some((u) => u.id === o["unit_id"]) || !str(o["name"])) { bad("新增课次：找不到单元"); break; }
         ops.push({ op: "add_lesson", unit_id: o["unit_id"] as string, name: str(o["name"])! }); break;
@@ -96,6 +103,7 @@ export function describeOp(op: Op, course: CourseBundle): string {
   const title = (code: string) => course.assets.find((a) => a.code === code)?.title ?? code;
   const stepName = (id: string) => { const s = steps.find((x) => x.id === id); return s ? course.assets.find((a) => a.id === s.asset_id)?.title ?? s.label : "环节"; };
   switch (op.op) {
+    case "update_course": return `「${course.name}」${[op.name && `课程名称改为「${op.name}」`, op.description !== undefined && "修改课程简介"].filter(Boolean).join("；")}`;
     case "add_lesson": return `新增课次「${op.name}」`;
     case "add_step": return `在「${lessons.find((l) => l.id === op.lesson_id)?.name}」新增${typeLabel[op.type]}「${op.title}」${op.triggers?.length ? `，口令：${op.triggers.join("、")}` : ""}`;
     case "add_exercise": return `在「${lessons.find((l) => l.id === op.lesson_id)?.name}」新增练习「${op.title}」，共 ${op.questions.length} 题：${op.questions.map((q, i) => `${i + 1}. ${q.text}${q.options.length ? `（答案 ${q.answer}）` : "（简答）"}`).join("  ")}`;
@@ -133,6 +141,7 @@ export function courseContext(course: CourseBundle, lessonId?: string) {
   const cut = (s: string, n = 120) => (s.length > n ? s.slice(0, n) + "…" : s);
   return {
     course: course.name,
+    description: course.description,
     current_lesson_id: lessonId ?? null,
     units: course.units.map((u) => ({
       unit_id: u.id, name: u.name,
@@ -168,6 +177,13 @@ export async function applyOps(ops: Op[], course: CourseBundle): Promise<Undo[]>
   };
   for (const op of ops) {
     switch (op.op) {
+      case "update_course": {
+        const { op: _, ...patch } = op;
+        const previous = await must(supabase.from("courses").select("name,description").eq("id", course.id).single());
+        await must(supabase.from("courses").update(patch).eq("id", course.id).select("id").single());
+        undo.push({ table: "courses", kind: "update", id: course.id, row: Object.fromEntries(Object.keys(patch).map((k) => [k, previous[k as keyof typeof previous]])) });
+        break;
+      }
       case "add_lesson": {
         const unit = course.units.find((u) => u.id === op.unit_id)!;
         const r = await must(supabase.from("lessons").insert({ unit_id: op.unit_id, name: op.name, position: unit.lessons.length }).select("id").single());

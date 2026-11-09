@@ -13,7 +13,7 @@ export type PageAgent = {
 const TOOLS: VoiceTool[] = [
   { name: "see_screen", description: "查看老师当前所在页面和屏幕上的内容。不确定在哪、或要找课次/环节/题目时先调用。", parameters: { type: "object", properties: {} } },
   { name: "go_to", description: "打开某个页面：我的课程、课堂记录、某门课程的备课页、或某节课的上课页。", parameters: { type: "object", properties: { target: { type: "string", description: "例如：我的课程 / 课堂记录 / 跨境电商 备课 / 进口清关 上课" }, mode: { type: "string", enum: ["备课", "上课", "列表"] } }, required: ["target"] } },
-  { name: "edit_course", description: "备课时修改课程：加/删/调整环节、改课件内容和口令、改题目答案、改评分标准、加通用口令、按讲义排课。把老师的完整要求原话传入。工具会列出改动等老师确认。", parameters: { type: "object", properties: { instruction: { type: "string", description: "老师的完整修改要求" } }, required: ["instruction"] } },
+  { name: "edit_course", description: "备课时修改当前课程名称或简介、加/删/调整环节、改课件内容和口令、改题目答案、改评分标准、加通用口令、按讲义排课。把老师的完整要求原话传入。工具会列出改动等老师确认。", parameters: { type: "object", properties: { instruction: { type: "string", description: "老师的完整修改要求" } }, required: ["instruction"] } },
   { name: "confirm_changes", description: "老师同意（说好、可以、确定）后执行刚才列出的改动。", parameters: { type: "object", properties: {} } },
   { name: "cancel_changes", description: "老师不同意时放弃刚才列出的改动。", parameters: { type: "object", properties: {} } },
   { name: "undo_last", description: "撤销上一次对课程的修改。", parameters: { type: "object", properties: {} } },

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
-import { describeOp, validateOps } from "@/lib/assistant-ops";
+const db = vi.hoisted(() => ({ from: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: db }));
+import { applyOps, describeOp, undoOps, validateOps } from "@/lib/assistant-ops";
 
 const course: any = {
   id: "c", name: "课", vocabulary: [],
@@ -13,6 +14,35 @@ const course: any = {
 };
 
 describe("助教改动校验", () => {
+  it("将当前课程改名为国际经济与贸易，不接受模型指定其他课程", async () => {
+    const r = validateOps([{ op: "update_course", name: " 国际经济与贸易 ", course_id: "other" }], course);
+    expect(r.ops).toEqual([{ op: "update_course", name: "国际经济与贸易" }]);
+    const writes: unknown[] = [];
+    const row = { name: "课", description: "原简介" };
+    db.from.mockImplementation((table) => {
+      expect(table).toBe("courses");
+      const query: any = {
+        select: () => query,
+        eq: (key: string, id: string) => { expect([key, id]).toEqual(["id", "c"]); return query; },
+        single: async () => ({ data: { ...row }, error: null }),
+        update: (patch: object) => { writes.push(patch); Object.assign(row, patch); return query; },
+        then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: row, error: null }).then(resolve),
+      };
+      return query;
+    });
+    const undo = await applyOps(r.ops, course);
+    expect(row.name).toBe("国际经济与贸易");
+    expect(undo).toEqual([{ table: "courses", kind: "update", id: "c", row: { name: "课" } }]);
+    await undoOps(undo);
+    expect(row).toEqual({ name: "课", description: "原简介" });
+    expect(writes).toEqual([{ name: "国际经济与贸易" }, { name: "课" }]);
+  });
+  it("空课程名称或没有字段的修改不会执行", () => {
+    expect(validateOps([{ op: "update_course", name: " " }, { op: "update_course" }], course).ops).toEqual([]);
+  });
+  it("课程简介可以清空而不影响课程名称", () => {
+    expect(validateOps([{ op: "update_course", description: "" }], course).ops).toEqual([{ op: "update_course", description: "" }]);
+  });
   it("引用不存在的课件编号会被丢弃，不会乱改", () => {
     const r = validateOps([{ op: "update_asset", code: "nope", title: "x" }], course);
     expect(r.ops).toHaveLength(0);

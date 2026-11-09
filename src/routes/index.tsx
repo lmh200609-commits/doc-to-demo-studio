@@ -3,6 +3,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { title: "小助教 · 智能课堂课件调用系统" },
       { name: "description", content: "老师自己编排课程、课件、口令和评判标准；上课时对助教说一句话，就能调出课件并自动评判学生作答。" },
       { property: "og:title", content: "小助教 · 智能课堂课件调用系统" },

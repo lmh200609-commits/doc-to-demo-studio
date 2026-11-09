@@ -24,6 +24,7 @@ async function deepseek(messages: Msg[]): Promise<Record<string, unknown>> {
 const EDIT_PROMPT = `你是“小助教”，帮中国职业院校老师用一句话编排课程。根据老师的指令和课程 JSON，输出 json：
 {"reply": "一句中文回应（说明你准备怎么改，或回答问题）", "ops": [改动...]}
 可用改动（字段必须用课程 JSON 里真实存在的 id / code）：
+- {"op":"update_course","name?":"新课程名称","description?":"新课程简介"}（修改当前课程，不需要 id；只修改提供的字段）
 - {"op":"add_lesson","unit_id","name"}
 - {"op":"add_step","lesson_id","type":"script|concept|animation|video|audio|image|exercise|experiment","title","content?","triggers?":[口令],"at?":位置(1起)}
 - {"op":"add_exercise","lesson_id","title","triggers?":[口令],"at?":位置,"questions":[{"text":"题干","options":["A. …","B. …","C. …"],"answer":"A"}]}（新建一组练习并一次带上题目；简答题 options 为 []，answer 写参考答案）
@@ -34,7 +35,7 @@ const EDIT_PROMPT = `你是“小助教”，帮中国职业院校老师用一�
 - {"op":"remove_question","exercise_code","index"}
 - {"op":"update_rubric","applies_to":"choice|experiment-order","score_correct?","score_wrong?","pass_threshold?","feedback_correct?","feedback_wrong?"}
 - {"op":"add_command","intent":"WAKE|STOP|CONFIRM|NEXT|PREV|REPEAT|START_ANSWER|JUDGE","phrase","keywords":[说法]}
-规则：加口令时 triggers 要包含原有口令再追加；“这节课/这里”指 current_lesson_id；新建练习一律用 add_exercise 带上题目；只是提问就 ops 为空数组；不确定时在 reply 里反问，不要乱改。老师给讲义/大纲排课时：通读全文，提炼 3-6 个核心知识点，按“讲解(script, content 写成老师可直接照读的讲稿 150-300 字)→概念(concept, content 写定义+要点)→练习(add_exercise, 3-5 道选择题紧扣讲义, 至少一道简答)”生成完整环节，每个环节给 2-3 个自然口令；如老师要求新课次而当前课次已有内容，先 add_lesson 再说明需要老师选中新课次后再排。reply 用两三句话概述排课思路。`;
+规则：老师说“课程名字/课程名称/这门课改名”时用 update_course，不要以改课次或新建课程代替；支持修改课程名称和简介，不要声称接口不支持。加口令时 triggers 要包含原有口令再追加；“这节课/这里”指 current_lesson_id；新建练习一律用 add_exercise 带上题目；只是提问就 ops 为空数组；不确定时在 reply 里反问，不要乱改。老师给讲义/大纲排课时：通读全文，提炼 3-6 个核心知识点，按“讲解(script, content 写成老师可直接照读的讲稿 150-300 字)→概念(concept, content 写定义+要点)→练习(add_exercise, 3-5 道选择题紧扣讲义, 至少一道简答)”生成完整环节，每个环节给 2-3 个自然口令；如老师要求新课次而当前课次已有内容，先 add_lesson 再说明需要老师选中新课次后再排。reply 用两三句话概述排课思路。`;
 
 export const planEdits = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

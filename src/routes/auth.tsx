@@ -7,6 +7,8 @@ import { lovable } from "@/integrations/lovable/index";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { title: "老师登录 · 小助教智能课堂" },
       { name: "description", content: "登录后管理您的课程、课件、口令与评判标准。" },
       { property: "og:title", content: "老师登录 · 小助教智能课堂" },

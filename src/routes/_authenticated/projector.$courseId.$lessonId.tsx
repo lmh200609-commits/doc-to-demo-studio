@@ -8,6 +8,8 @@ import type { BroadcastState } from "./teach.$courseId.$lessonId";
 export const Route = createFileRoute("/_authenticated/projector/$courseId/$lessonId")({
   head: () => ({
     meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { title: "投影 · 小助教智能课堂" },
       { name: "description", content: "给学生看的大屏，只显示课件内容。" },
       { property: "og:title", content: "投影 · 小助教智能课堂" },
